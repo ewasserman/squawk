@@ -1,26 +1,42 @@
 # Setting up squawk
 
-This guide is for someone who wants to run squawk on their own Mac, for
+This guide is for someone who wants to run squawk on their own machine, for
 example to try it with a colleague. It takes about 10 minutes. You need a
-colleague doing the same on another Mac on the same network; one Mac on its
-own has nobody to talk to. If your colleague is on another network, you
+colleague doing the same on another machine on the same network; one
+machine on its own has nobody to talk to. If your colleague is on another network, you
 also need a relay server that both of you can reach: see step 7.
 
 ## What you need
 
-- macOS, on the same local network as your colleague (same office Wi-Fi or
-  wired network; guest networks often block devices from seeing each other).
+- macOS or Linux, on the same local network as your colleague (same office
+  Wi-Fi or wired network; guest networks often block devices from seeing
+  each other). On Linux you need a desktop session, because squawk shows
+  you each message in a window before it is sent.
 - uv: `uv --version`. If missing:
   `curl -LsSf https://astral.sh/uv/install.sh | sh` (or `brew install uv`).
   uv downloads a suitable Python by itself; you do not need to install one.
 - Claude Code 2.1.224 or later, signed in: `claude --version`.
 
+**Windows.** There is no native Windows version of squawk, and the relay
+server does not run on Windows. squawk is expected to work inside WSL2
+(Linux running in Windows), but nobody has tested it. If you want to try:
+follow [the WSL trial](plan/wsl-trial.md) instead of this guide, and please
+report what happened in
+[issue #78](https://github.com/ewasserman/squawk/issues/78). Inside WSL2
+you need WSLg for the dialog (it comes with Windows 11; on Windows 10 run
+`wsl --update` in PowerShell) and a relay (step 7), because other machines
+on the local network usually cannot reach Linux inside WSL2.
+
 ## 1. Install the `squawk` command
 
 ```bash
-uv tool install git+https://github.com/ewasserman/squawk
+uv tool install --managed-python git+https://github.com/ewasserman/squawk
 squawk --version     # prints the version, such as 0.5.0
 ```
+
+`--managed-python` installs squawk on a Python that uv downloads. That
+Python includes tkinter, which the confirmation dialog needs on Linux; the
+Python that comes with a Linux system often lacks it.
 
 If the shell says `command not found: squawk`, uv's folder for commands is
 not on your PATH. Run `uv tool update-shell`, open a new terminal, and try
@@ -44,7 +60,7 @@ This command:
 - installs a squawk skill (`~/.claude/skills/squawk/`) that tells Claude how
   to send, reply and treat incoming messages.
 
-You only run `setup` once per Mac. If it prints warnings, read them: they
+You only run `setup` once per machine. If it prints warnings, read them: they
 mean something in your settings would stop messages reaching your sessions.
 
 **macOS network permission.** The first time the service looks for other
@@ -52,6 +68,13 @@ machines, macOS may ask whether your terminal (or Python) may "find and
 connect to devices on your local network". Choose **Allow**. If you missed
 the prompt, open System Settings → Privacy & Security → Local Network, turn
 your terminal app on, then run `squawk daemon stop && squawk daemon start`.
+
+**Linux firewall.** If a firewall is on (Ubuntu's ufw, Fedora's firewalld),
+it may stop other machines from finding or reaching squawk. Allow incoming
+mDNS (UDP port 5353) and incoming TCP on squawk's port, which
+`squawk status` shows as "Port". With ufw: `sudo ufw allow 5353/udp` and
+`sudo ufw allow <port>/tcp`. The port stays the same between runs when it
+is free. A relay (step 7) needs no incoming connections.
 
 ## 3. Check you can see each other
 
@@ -125,7 +148,9 @@ Now try it:
   marked as a message from another session.
 
 A message that names none of your open sessions is not guessed at: it waits
-in `squawk inbox` and your Mac shows a notification. To have one session take
+in `squawk inbox` and your machine shows a notification (on Linux, only
+when `notify-send` is installed: `sudo apt install libnotify-bin` on Debian
+and Ubuntu). To have one session take
 all such messages: `squawk sessions --catch-all <label>`.
 
 ## 6. Decide what your Claude does with incoming messages
@@ -200,7 +225,8 @@ contact.
 
 ### Trying it with a relay in Docker
 
-This runs a test relay on one Mac, and has both Macs use it with discovery
+This runs a test relay on one machine (a Mac in the example), and has both
+machines use it with discovery
 on the local network turned off, so that every message really goes through
 the relay. It needs Docker on the relay Mac and the squawk source:
 
@@ -218,7 +244,7 @@ relay runs with `--access open`, so anyone who can reach it on your network
 can use it; that is fine for a trial, not for a relay on the internet. If macOS
 asks whether Docker may accept incoming connections, allow it.
 
-Then on both Macs, with the relay Mac's address:
+Then on both machines, with the relay Mac's address:
 
 ```bash
 squawk daemon stop
@@ -239,7 +265,7 @@ have one person run `squawk daemon stop`, send them a message, then
 `SQUAWK_NO_MDNS=1 squawk daemon start` (with discovery still off, so the
 message has to come through the relay): it arrives within a few seconds.
 
-When you are done, on both Macs: `squawk relay set --off`, then
+When you are done, on both machines: `squawk relay set --off`, then
 `squawk daemon stop && squawk daemon start` to turn discovery back on. On
 the relay Mac: `docker compose down` (add `-v` to delete the relay's data).
 
@@ -255,7 +281,7 @@ squawk block "Their Name"      # refuse a contact
 squawk daemon stop | start     # stop or start the background service
 ```
 
-The service is not started when your Mac starts. The first Claude Code
+The service is not started when your machine starts. The first Claude Code
 session you open starts it, or run `squawk daemon start`.
 
 ## Updating
@@ -271,18 +297,21 @@ Restart open Claude Code sessions so they pick up the new version.
 
 | Problem | What to do |
 | --- | --- |
-| `squawk peers` shows nobody | Check both Macs are on the same network (not a guest network), the service is running on both (`squawk status`), and the Local Network permission is allowed (step 2). Then `squawk daemon stop && squawk daemon start` on both. |
+| `squawk peers` shows nobody | Check both machines are on the same network (not a guest network), the service is running on both (`squawk status`), and, on macOS, the Local Network permission is allowed or, on Linux, the firewall lets squawk through (both in step 2). Then `squawk daemon stop && squawk daemon start` on both. Inside WSL2 this is expected: use a relay (step 7). |
 | `pair` says the other person "is not waiting to pair" | They need to run `squawk pair --accept` first; it waits for 2 minutes. |
 | `pair` cannot find the name | Use the exact name shown by `squawk peers`, in quotes if it has spaces. You can also give `host:port` from `squawk peers`. |
 | Your colleague sees none of your sessions, or a message naming one waits in `squawk inbox` | `squawk sessions` shows `no` under VISIBLE for sessions your allow and deny lists hide. Allow their project: `squawk sessions --allow '<owner>/*'`. |
 | `squawk sessions` lists no sessions | Restart Claude Code (sessions opened before `setup` are not registered). Check `claude --version` is 2.1.224 or later and that `/hooks` in Claude lists squawk's SessionStart hook. |
-| `squawk relay status` says "Connected: no" | Check the URL and that the relay is running (`curl <host>:8765/healthz` for the Docker relay, from the same Mac). The "Last error" line says why; the service keeps retrying. For the Docker relay on another Mac, it must have been started with `SQUAWK_RELAY_BIND=0.0.0.0`. |
+| `squawk relay status` says "Connected: no" | Check the URL and that the relay is running (`curl <host>:8765/healthz` for the Docker relay, from the same machine). The "Last error" line says why; the service keeps retrying. For the Docker relay on another machine, it must have been started with `SQUAWK_RELAY_BIND=0.0.0.0`. |
 | `squawk relay set` refuses a `ws://` URL | Plain `ws://` is for testing only; add `--allow-plain`. |
 | `pair --code` says the invite is unknown or expired | Invite codes work once, for 10 minutes. Ask for a new one (`squawk invite`). Both of you must use the same relay. |
 | A message says "waiting at the relay" | The relay has it and your colleague's service has not fetched it yet, usually because it is not running. It is delivered when it starts, for up to 7 days. |
 | `squawk sessions <name>` says they are offline | Their service is not connected to the relay. Messages still wait for them. |
 | A message says "queued, not yet delivered" | The other service did not answer. It keeps retrying for up to 7 days; check `squawk peers` on both sides. |
-| No dialog appears when Claude sends | The dialog needs a logged-in screen session on the Mac. Check `squawk contacts`: with auto-send on, no dialog is shown. |
+| No dialog appears when Claude sends | Check `squawk contacts`: with auto-send on, no dialog is shown. Otherwise run `squawk send "Their Name" "test"` in a terminal and read the error. On macOS the dialog needs a logged-in screen session. |
+| No dialog on Linux: "needs a desktop session" | The dialog is a window, so it needs a desktop session; it cannot be shown over SSH or on a server without a desktop. Run Claude Code in a terminal on the desktop. If `echo $DISPLAY` prints nothing there, your desktop has no X11 or XWayland display, which the dialog needs. |
+| No dialog on Linux: "needs tkinter" | squawk is installed on a Python without tkinter. Install it again on a Python from uv: `uv tool install --managed-python --reinstall git+https://github.com/ewasserman/squawk`. Or install the system's tkinter: `sudo apt install python3-tk` on Debian and Ubuntu. |
+| No dialog inside WSL2 | The dialog needs WSLg. In PowerShell: `wsl --update`, then `wsl --shutdown`, and open Ubuntu again. `echo $DISPLAY` inside Ubuntu should print `:0`. WSLg needs Windows 11, or Windows 10 version 19044 or later. |
 | Claude says it cannot find `squawk` | Run `uv tool update-shell`, open a new terminal, and restart Claude Code. |
 | Messages never appear in a session | Check `squawk sessions` shows it as reachable. Sessions started with `--dangerously-skip-permissions` hold each message for your approval, and the setting `crossSessionInbound: "refuse"` blocks them; messages then wait in `squawk inbox`. |
 | Anything else | The service log is `~/.config/squawk/run/squawkd.log`; the hooks log to `~/.config/squawk/run/hook.log`. |

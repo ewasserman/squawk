@@ -3,7 +3,8 @@ on this machine, and undoing it.
 
 `setup` creates the identity if there is none, starts the background
 service, stores the relay given with `--relay` (for contacts on other
-networks), checks the Claude Code version, adds squawk's two session hooks to
+networks), says that a relay is needed when it runs inside WSL without one,
+checks the Claude Code version, adds squawk's two session hooks to
 the user's Claude Code settings (SessionStart registers each session with
 the service, SessionEnd unregisters it), and installs the squawk skill that
 tells Claude how to use the commands. It changes nothing else in the
@@ -19,6 +20,7 @@ folder next to it.
 import contextlib
 import json
 import os
+import platform
 import re
 import shlex
 import shutil
@@ -33,7 +35,7 @@ from squawk.cli_io import CliIo, Command
 from squawk.cli_relay import describe_new_relay, save_relay, wait_for_relay
 from squawk.cli_sessions import service_env
 from squawk.config import squawk_home
-from squawk.daemon_control import start_daemon, stop_daemon
+from squawk.daemon_control import daemon_status, start_daemon, stop_daemon
 from squawk.identity import (
     Identity,
     NoIdentityError,
@@ -441,6 +443,33 @@ Next steps
 """
 
 
+def is_wsl() -> bool:
+    """Whether this is Linux inside the Windows Subsystem for Linux. The
+    kernel there is built by Microsoft and says so in its release name (for
+    example "5.15.167.4-microsoft-standard-WSL2"). This is true for WSL 1
+    and for WSL 2 with mirrored networking too, where the local network may
+    work; the release name does not tell them apart reliably, so the note
+    says "usually"."""
+    return sys.platform == "linux" and "microsoft" in platform.uname().release.lower()
+
+
+WSL_NOTE = """
+This is Linux inside Windows (WSL). WSL usually gives Linux its own network
+address, so that other machines on your local network cannot reach squawk
+here, and contacts on the local network will probably not be found. If
+`squawk peers` does not show your colleague, use a relay:
+  squawk setup --relay <url>
+and pair through it instead of step 1 below: one of you runs
+`squawk invite`, the other `squawk pair --code <the code>`.
+"""
+
+
+async def _has_relay(home: str) -> bool:
+    """Whether the running service has a relay configured."""
+    status = await daemon_status(home)
+    return status is not None and bool(status.get("relay"))
+
+
 async def _setup(args: list[str], io: CliIo) -> int:
     values, _ = parse_args(
         args,
@@ -495,6 +524,9 @@ async def _setup(args: list[str], io: CliIo) -> int:
         io.stdout(
             describe_new_relay(check_relay_url(relay_url, allow_plain=allow_plain), running, relay)
         )
+
+    elif is_wsl() and not await _has_relay(home):
+        io.stdout(WSL_NOTE)
 
     if values.get("no-claude"):
         io.stdout("Skipped the Claude Code hooks and skill (--no-claude).\n")

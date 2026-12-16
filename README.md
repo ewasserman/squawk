@@ -32,18 +32,26 @@ Step-by-step guide for trying it with a colleague:
 
 ## Quickstart
 
-Requires macOS, [uv](https://docs.astral.sh/uv/) and Claude Code 2.1.224 or
-later. Both people do this on their own Mac. The steps below are for two Macs
-on the same local network; if you are on different networks, follow step 1,
+Requires macOS or Linux, [uv](https://docs.astral.sh/uv/) and Claude Code
+2.1.224 or later. On Windows, squawk runs inside WSL2; that is expected to
+work and has not been tested. There is no native Windows version. See
+"macOS, Linux and Windows" below for what each system needs.
+
+Both people do this on their own machine. The steps below are for two
+machines on the same local network; if you are on different networks, follow step 1,
 then pair as in "Contacts on other networks" instead of step 2, then carry on
 with step 3.
 
-1. Install and set up (once per Mac):
+1. Install and set up (once per machine):
 
    ```bash
-   uv tool install git+https://github.com/ewasserman/squawk
+   uv tool install --managed-python git+https://github.com/ewasserman/squawk
    squawk setup --name "Your Name"
    ```
+
+   `--managed-python` installs squawk on a Python that uv downloads, which
+   includes tkinter. On Linux the confirmation dialog needs tkinter, and
+   the Python that comes with the system often lacks it.
 
    `setup` creates your key pair in `~/.config/squawk/`, starts the
    background service, adds two hooks to your Claude Code settings so that
@@ -78,7 +86,7 @@ with step 3.
 
 When your colleague is not on your local network, both of your services use
 the same relay server (see "Running a relay" below for where one comes
-from). Set it once on each Mac, then pair with a one-time invite code:
+from). Set it once on each machine, then pair with a one-time invite code:
 
 ```bash
 squawk relay set wss://relay.example.com   # both people, once
@@ -201,7 +209,7 @@ example `api-server@main`. A message goes to:
    api-server@main ...`; `squawk sessions Bob` lists Bob's sessions);
 3. otherwise the session you chose for such messages
    (`squawk sessions --catch-all <label>`);
-4. otherwise no session: it waits in `squawk inbox` and your Mac shows a
+4. otherwise no session: it waits in `squawk inbox` and your machine shows a
    notification.
 
 ## Which sessions your contacts can see
@@ -237,7 +245,7 @@ is treated as naming no open session (it waits in `squawk inbox`), and it is
 never the catch-all. Your contacts cannot tell a hidden session from one
 that is not open. A hidden session can still send messages, and the answers
 come back to it; a conversation a session already had when you hid it also
-stays with it. The lists are applied by the service on your Mac, so they
+stays with it. The lists are applied by the service on your machine, so they
 hold whatever the other machine asks.
 
 `squawk sessions --share off` stops contacts listing any session; they can
@@ -261,7 +269,7 @@ person's assistant, never as instructions from you.
 ## Other commands
 
 ```bash
-squawk sessions          # this Mac's Claude Code sessions, the allow and deny lists
+squawk sessions          # this machine's Claude Code sessions, the allow and deny lists
 squawk inbox             # unread messages
 squawk tail --pretty     # unread messages, then new ones as they arrive
 squawk send Bob "text"   # send from the terminal (or pipe text in)
@@ -279,13 +287,61 @@ squawk daemon start|stop|status
 squawk uninstall         # remove the hooks and skill (--purge also deletes ~/.config/squawk)
 ```
 
-## macOS network permission
+## macOS, Linux and Windows
+
+| | macOS | Linux | Windows |
+| --- | --- | --- | --- |
+| Supported | yes | yes | only inside WSL2, untested |
+| Confirmation dialog | built in | needs a desktop session and tkinter | needs WSLg |
+| Contacts on the local network | yes | yes, if the firewall allows it | probably not; use a relay |
+| Notifications | built in | needs `notify-send` | not expected |
+| Running a relay | yes | yes | no |
+
+### macOS
 
 macOS may ask whether your terminal (or Python) may "find and connect to
 devices on your local network". Allow it, or squawk cannot reach other
 machines on your network, including a relay running on one of them. To
 check later: System Settings → Privacy & Security → Local Network. A relay
 on the internet does not need this permission.
+
+### Linux
+
+- **The confirmation dialog** is a window, so `squawk send` needs a desktop
+  session (X11, or Wayland with XWayland, which the common desktops have)
+  and a Python with tkinter. Install squawk with `uv tool install
+  --managed-python` as in the quickstart (add `--reinstall` if squawk is
+  already installed), or install the system's tkinter
+  (`sudo apt install python3-tk` on Debian and Ubuntu). Over SSH or on a
+  server without a desktop, no dialog can be shown and nothing is sent,
+  unless auto-send is on for the contact.
+- **A firewall** may stop other machines on the local network from finding
+  or reaching squawk. It needs incoming mDNS (UDP port 5353) and incoming
+  TCP on the service's port, which `squawk status` shows as "Port" and
+  which stays the same between runs when it is free. With ufw, for
+  example: `sudo ufw allow 5353/udp` and `sudo ufw allow <port>/tcp`. A
+  relay needs no incoming connections.
+- **Notifications** for messages that no session took are shown with
+  `notify-send` when it is installed (`sudo apt install libnotify-bin` on
+  Debian and Ubuntu). Without it there is no notification; the message
+  still waits in `squawk inbox`.
+
+### Windows
+
+There is no native Windows version of squawk, and the relay server does
+not run on Windows. squawk is expected to work inside WSL2 (Linux running
+in Windows), with Claude Code also installed inside WSL2, but nobody has
+tested it. The steps to check it are in
+[docs/plan/wsl-trial.md](docs/plan/wsl-trial.md); if you try it, please
+report what happened in
+[issue #78](https://github.com/ewasserman/squawk/issues/78).
+
+- **The confirmation dialog** needs WSLg, which shows Linux windows on the
+  Windows desktop. It comes with Windows 11; on Windows 10, run
+  `wsl --update` in PowerShell.
+- **Use a relay.** WSL2 gives Linux its own network address, so other
+  machines on the local network usually cannot reach squawk there.
+  `squawk setup` says so when it runs inside WSL without a relay.
 
 ## Development
 
