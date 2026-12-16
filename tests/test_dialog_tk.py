@@ -137,6 +137,7 @@ def test_the_field_shows_the_prompt_and_the_message(window: None) -> None:
 def test_return_starts_a_new_line_and_does_not_send(window: None) -> None:
     act = (
         "d.field.focus_force()\n"
+        "d.field.mark_set('insert', 'end-1c')\n"
         "d.field.event_generate('<Return>')\n"
         "d.root.update()\n"
         "assert d.answer is None\n"
@@ -193,6 +194,44 @@ def run_program(
     )
 
 
+def test_the_text_can_come_on_standard_input(window: None) -> None:
+    # Longer than Linux allows for one argument (128 KiB).
+    text = "-héllo 日本語\n" + ("sixteen words of text " * 4 + "\n") * 3400
+    assert len(text.encode("utf-8")) > 256 * 1024
+    result = subprocess.run(
+        [
+            sys.executable,
+            "-c",
+            DRIVER.format(act="    " + CLICK_SEND),
+            "--text-on-stdin",
+            "--",
+            "squawk",
+            PROMPT,
+            "30",
+        ],
+        env={**os.environ, "PYTHONPATH": SRC},
+        input=text.encode("utf-8"),
+        capture_output=True,
+        timeout=60,
+        check=False,
+    )
+    assert answer(result) == f"SEND\n{text}\n"
+
+
+def test_one_very_long_line_does_not_stop_the_window_from_opening(window: None) -> None:
+    # Tk lays out a long unbroken line slowly; the window must still open
+    # and answer. (Scrolling to the end of such a line stays slow.)
+    text = "x" * 300_000
+    result = subprocess.run(
+        [sys.executable, "-I", PROGRAM, "--text-on-stdin", "--", "squawk", PROMPT, "1"],
+        input=text.encode("utf-8"),
+        capture_output=True,
+        timeout=30,
+        check=False,
+    )
+    assert answer(result) == "GAVEUP\n"
+
+
 def test_the_program_runs_by_its_path(window: None) -> None:
     result = run_program("--", "squawk", PROMPT, "-hello", "1")
     assert answer(result) == "GAVEUP\n"
@@ -235,7 +274,13 @@ def test_no_tkinter_exits_with_its_own_code_and_one_line() -> None:
 
 @pytest.mark.parametrize(
     "args",
-    [[], ["squawk", PROMPT, "hello"], ["squawk", PROMPT, "hello", "soon"], ["a", "b", "c", "0"]],
+    [
+        [],
+        ["--text-on-stdin", "squawk", PROMPT],
+        ["squawk", PROMPT, "hello"],
+        ["squawk", PROMPT, "hello", "soon"],
+        ["a", "b", "c", "0"],
+    ],
 )
 def test_wrong_arguments_exit_with_the_usage(args: list[str]) -> None:
     result = run_program(*args)

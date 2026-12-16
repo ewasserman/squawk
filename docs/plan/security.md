@@ -89,7 +89,8 @@ message asked for it.
 **Mitigations.**
 
 - Every `squawk send` and `squawk reply` shows the human the recipient and
-  the full message text in a macOS dialog, where they can edit it, then Send
+  the full message text in a dialog (osascript on macOS, a tkinter window on
+  Linux), where they can edit it, then Send
   or Cancel. The dialog is shown by squawk itself, so it appears whatever
   permission mode Claude runs in. Nothing goes out without that step unless
   the human has turned on `auto_send` for that contact, or as their default;
@@ -100,7 +101,16 @@ message asked for it.
   what was sent. *Tasks 4, 9.*
 
 **What remains.** A human who approves without reading can still leak a
-secret. A pattern-based secret scanner in the confirmation step would help and
+secret. The dialog is an ordinary window, so a program that can press
+buttons in other programs' windows can click Send. On Linux with X11 any
+program on the same display can do that (for example with `xdotool`), and a
+caller can set `DISPLAY` to a display of its own where nobody sees the
+dialog. squawk removes the Tcl and Tk variables from the dialog's
+environment, so a `squawk send` command line cannot load a script into the
+dialog, but it cannot stop the rest. On macOS, pressing another program's
+buttons needs the Accessibility permission, which the human grants per
+program. The dialog protects against Claude being talked into sending; it
+does not protect against Claude deliberately working around it. A pattern-based secret scanner in the confirmation step would help and
 is proposed for after v1.
 
 ### 3. A stranger on the network sends messages

@@ -26,6 +26,7 @@ from squawk.confirm import (
     DialogProgram,
     Draft,
     default_dialog_program,
+    dialog_confirm,
 )
 from squawk.daemon import Daemon
 from squawk.identity import init_identity
@@ -673,6 +674,10 @@ def as_tk(path: str) -> DialogProgram:
     return DialogProgram((path,), "tk")
 
 
+# Makes a stand-in read the message text the way the tkinter program does.
+READ_TEXT = "text = sys.stdin.buffer.read().decode('utf-8')\n"
+
+
 def saved_args(home: str) -> list[str]:
     with open(os.path.join(home, "args.json"), encoding="utf-8") as f:
         args = json.load(f)
@@ -792,21 +797,66 @@ async def test_the_tkinter_program_gets_the_same_arguments_and_its_own_hint(
 ) -> None:
     alice, bob = await nodes.paired()
     text = "-starts with a dash\nsecond line"
-    program = fake_dialog(alice.home, "print('SEND\\nedited ' + args[3])")
+    program = fake_dialog(alice.home, READ_TEXT + "print('SEND\\nedited ' + text)")
     c = Captured(alice.home, confirm=None, dialog=as_tk(program))
     assert await run(["send", "bob", "--", text], c.io) == 0, c.stderr
     args = saved_args(alice.home)
-    # -- <title> <prompt> <text> <timeout>
-    assert args[:2] == ["--", "squawk"]
-    assert "to bob" in args[2]
-    assert "(Return starts a new line)" in args[2]
-    assert "Option" not in args[2]
-    assert args[3] == text
-    assert args[4] == "300"
+    # --text-on-stdin -- <title> <prompt> <timeout>, and the text on standard input
+    assert args[:3] == ["--text-on-stdin", "--", "squawk"]
+    assert "to bob" in args[3]
+    assert "(Return starts a new line)" in args[3]
+    assert "Option" not in args[3]
+    assert args[4:] == ["300"]
     match = SENT.match(c.stdout)
     assert match is not None
     received = await wait_for(lambda: bob.daemon.store.get_message(match.group(3)))
     assert received.body == "edited " + text
+
+
+async def test_the_tkinter_program_takes_text_too_long_for_one_argument(nodes: Nodes) -> None:
+    alice, bob = await nodes.paired()
+    # Linux refuses a single argument above 128 KiB.
+    text = "é" + "x" * 300_000
+    program = fake_dialog(alice.home, READ_TEXT + "sys.stdout.write('SEND\\n' + text + '\\n')")
+    c = Captured(alice.home, confirm=None, dialog=as_tk(program), read_stdin=stdin_of(text))
+    assert await run(["send", "bob"], c.io) == 0, c.stderr
+    match = SENT.match(c.stdout)
+    assert match is not None
+    received = await wait_for(lambda: bob.daemon.store.get_message(match.group(3)))
+    assert received.body == text
+
+
+async def test_the_tkinter_program_does_not_get_the_tcl_and_tk_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # With these set, Tcl would run a script of the caller's choice inside the dialog.
+    for name in ("TCL_LIBRARY", "TK_LIBRARY", "TCLLIBPATH", "TCL8_6_TM_PATH"):
+        monkeypatch.setenv(name, "/tmp/planted")
+    monkeypatch.setenv("SQUAWK_TEST_KEPT", "yes")
+    with tempfile.TemporaryDirectory() as directory:
+        program = fake_dialog(
+            directory,
+            "import os\n"
+            "print('SEND\\n' + ' '.join(sorted(n for n in os.environ"
+            " if n.startswith(('TCL', 'TK', 'SQUAWK_TEST')))))",
+        )
+        draft = Draft(to="k", to_name="bob", text="hello", kind="text")
+        assert await dialog_confirm(draft, program=as_tk(program)) == ConfirmResult(
+            "send", "SQUAWK_TEST_KEPT"
+        )
+
+
+async def test_text_that_cannot_be_an_argument_is_not_sent_and_does_not_crash() -> None:
+    # A NUL character cannot be in a command-line argument.
+    with tempfile.TemporaryDirectory() as directory:
+        program = fake_dialog(directory, "print('SEND\\nhello')")
+        draft = Draft(to="k", to_name="bob", text="a\0b", kind="text")
+        result = await dialog_confirm(draft, program=as_osascript(program))
+        assert result.action == "unavailable"
+        assert result.reason.startswith("could not run the confirmation dialog program ")
+        named = Draft(to="k", to_name="b\0b", text="hello", kind="text")
+        result = await dialog_confirm(named, program=as_tk(program))
+        assert result.action == "unavailable"
 
 
 def test_the_dialog_program_is_picked_by_operating_system() -> None:

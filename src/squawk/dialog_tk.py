@@ -5,6 +5,12 @@ This file is run as a child process, the way `squawk.confirm` runs
 there and prints the same answers:
 
     python dialog_tk.py [--] <title> <prompt> <message text> <timeout in seconds>
+    python dialog_tk.py --text-on-stdin [--] <title> <prompt> <timeout in seconds>
+
+With `--text-on-stdin` the message text is read from standard input (UTF-8)
+and is not an argument. `squawk send` uses this form, because Linux refuses
+to start a program with a single argument longer than 128 KiB, and a
+message can be longer than that.
 
 On standard output, in UTF-8: `SEND` and the text of the field on the
 following lines, `CANCEL`, or `GAVEUP` when nobody answered in time. One
@@ -38,7 +44,10 @@ EXIT_NO_TKINTER = 3
 EXIT_NO_DISPLAY = 4
 """tkinter is there, but no window could be opened."""
 
-USAGE = "usage: dialog_tk.py [--] <title> <prompt> <message text> <timeout in seconds>"
+USAGE = (
+    "usage: dialog_tk.py [--] <title> <prompt> <message text> <timeout in seconds>\n"
+    "       dialog_tk.py --text-on-stdin [--] <title> <prompt> <timeout in seconds>"
+)
 
 _PROMPT_WIDTH_PX = 520
 
@@ -83,8 +92,11 @@ class Dialog:
         scrollbar.pack(side="right", fill="y")
         self.field.pack(side="left", fill="both", expand=True)
         self.field.insert("1.0", text)
-        self.field.mark_set("insert", "end-1c")
-        self.field.see("insert")
+        # The cursor starts at the top, where the person starts reading.
+        # Moving to the end instead would make Tk lay out all of the text
+        # first, which takes minutes when the message is one line of tens
+        # of thousands of characters.
+        self.field.mark_set("insert", "1.0")
         # Tab moves to the buttons, as in other dialogs, and is not typed
         # into the message.
         self.field.bind("<Tab>", self._focus_next)
@@ -177,12 +189,20 @@ def run(argv: list[str], on_ready: Callable[[Dialog], None] | None = None) -> in
     to press the buttons. It can only be passed by Python code that imports
     this module; no argument or environment variable reaches it.
     """
-    if len(argv) == 5 and argv[0] == "--":
+    text_on_stdin = argv[:1] == ["--text-on-stdin"]
+    if text_on_stdin:
         argv = argv[1:]
-    if len(argv) != 4:
+    wanted = 3 if text_on_stdin else 4
+    if len(argv) == wanted + 1 and argv[0] == "--":
+        argv = argv[1:]
+    if len(argv) != wanted:
         sys.stderr.write(USAGE + "\n")
         return EXIT_USAGE
-    title, prompt, text, timeout_arg = argv
+    if text_on_stdin:
+        title, prompt, timeout_arg = argv
+        text = sys.stdin.buffer.read().decode("utf-8", "replace")
+    else:
+        title, prompt, text, timeout_arg = argv
     try:
         timeout_s = int(timeout_arg)
     except ValueError:
