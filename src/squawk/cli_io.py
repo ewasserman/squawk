@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 from typing import TYPE_CHECKING
 
 if TYPE_CHECKING:
-    from squawk.confirm import ConfirmFn
+    from squawk.confirm import ConfirmFn, DialogProgram
 
 NOT_RUNNING_MESSAGE = "squawk service is not running; start it with `squawk daemon start`"
 """Printed when no background service answers on the socket."""
@@ -77,12 +77,13 @@ class CliIo:
     """Setting it stops `tail` or `relay serve`, which then exit with code 0.
     When None, they stop on SIGINT or SIGTERM."""
     confirm: "ConfirmFn | None" = None
-    """Test hook: asks whether to send a message instead of the macOS dialog.
+    """Test hook: asks whether to send a message instead of the dialog.
     Only tests set it; there is deliberately no environment variable for this,
     so a command line cannot skip the dialog."""
-    osascript: str = "/usr/bin/osascript"
-    """The program that shows the confirmation dialog. Tests point it at a
-    stand-in script."""
+    dialog: "DialogProgram | None" = None
+    """The program that shows the confirmation dialog. None means the one for
+    this operating system: osascript on macOS, squawk's tkinter program
+    everywhere else. Tests point it at a stand-in script."""
     ack_wait_s: float = 3.0
     """How long `send` and `reply` wait for the recipient's service to
     acknowledge a message before reporting it as still queued."""

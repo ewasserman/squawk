@@ -256,7 +256,7 @@ def test_reports_bad_arguments_as_node_does(
 
 
 # The confirmation dialog's helpers (the dialog itself is tested through
-# `squawk send` with a stand-in osascript in test_cli_messages.py).
+# `squawk send` with a stand-in dialog program in test_cli_messages.py).
 
 
 def draft(**changes: str) -> Draft:
@@ -273,6 +273,8 @@ def test_the_prompt_names_the_recipient_and_says_message_or_reply() -> None:
     assert confirmation_prompt(draft(in_reply_to="m1")).startswith(
         "Claude wants to send this squawk reply to bob.\n"
     )
+    assert "(Option-Return starts a new line)" in confirmation_prompt(draft(), "osascript")
+    assert "(Return starts a new line)" in confirmation_prompt(draft(), "tk")
 
 
 def test_reads_the_dialogs_answer() -> None:

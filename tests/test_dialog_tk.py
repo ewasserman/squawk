@@ -17,6 +17,13 @@ import sys
 import pytest
 
 from squawk import dialog_tk
+from squawk.confirm import (
+    ConfirmResult,
+    DialogProgram,
+    Draft,
+    default_dialog_program,
+    dialog_confirm,
+)
 
 SRC = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "src")
 PROGRAM = os.path.abspath(dialog_tk.__file__)
@@ -235,3 +242,31 @@ def test_wrong_arguments_exit_with_the_usage(args: list[str]) -> None:
     assert result.returncode == dialog_tk.EXIT_USAGE
     assert result.stdout == b""
     assert "usage: dialog_tk.py" in result.stderr.decode("utf-8")
+
+
+# The same program, started the way `squawk send` starts it.
+
+
+def tk_program() -> DialogProgram:
+    program = default_dialog_program("linux")
+    assert program.kind == "tk"
+    return program
+
+
+DRAFT = Draft(to="k", to_name="bob", text="-hello\nthere", kind="text")
+
+
+async def test_squawk_send_starts_the_program_and_reads_its_answer(window: None) -> None:
+    result = await dialog_confirm(DRAFT, program=tk_program(), timeout_s=1)
+    assert result == ConfirmResult("timeout", DRAFT.text)
+
+
+@pytest.mark.skipif(sys.platform == "darwin", reason="macOS always has a display for tkinter")
+@pytest.mark.skipif(not HAS_TKINTER, reason="this Python has no tkinter")
+async def test_squawk_send_explains_a_missing_display(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("DISPLAY", raising=False)
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    result = await dialog_confirm(DRAFT, program=tk_program(), timeout_s=5)
+    assert result.action == "unavailable"
+    assert result.reason.startswith("the confirmation dialog needs a desktop session")
+    assert "WSLg" in result.reason
