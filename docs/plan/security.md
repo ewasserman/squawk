@@ -241,6 +241,14 @@ impersonates the user to their contacts.
   unattended. Any program running as the same user can read it; this is the
   same trust level as an SSH key without a passphrase. Storing the key in the
   macOS Keychain is proposed for after v1.
+- The file modes are the protection on macOS, on Linux and inside WSL2
+  alike, as long as `$SQUAWK_HOME` is in the Linux file system. Inside
+  WSL2, a home directory placed under `/mnt/c` is on the Windows file
+  system, where these modes are not enforced unless WSL's metadata option
+  is on; the default home, `~/.config/squawk/`, is not affected. Programs
+  running in Windows as the same Windows user can read the files of the
+  WSL2 system whatever their modes, which is the same trust level as
+  above: programs running as you.
 
 ### 8. Replayed or delayed messages
 
