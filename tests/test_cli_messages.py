@@ -16,10 +16,18 @@ from typing import Any
 
 import pytest
 
+from squawk import dialog_tk
 from squawk.cli import run
 from squawk.cli_io import NOT_RUNNING_MESSAGE, CliIo
 from squawk.cli_messages import MESSAGE_NOTE, tail
-from squawk.confirm import ConfirmResult, Draft
+from squawk.confirm import (
+    DIALOG_SCRIPT,
+    ConfirmResult,
+    DialogProgram,
+    Draft,
+    default_dialog_program,
+    dialog_confirm,
+)
 from squawk.daemon import Daemon
 from squawk.identity import init_identity
 from squawk.network import Address, NetworkTransport
@@ -640,10 +648,10 @@ async def test_auto_send_skips_the_question_per_contact_and_by_default(nodes: No
     await wait_for(lambda: len(bob.daemon.store.inbox()) == 4)
 
 
-def fake_osascript(directory: str, body: str) -> str:
-    """Writes a stand-in for osascript that saves its arguments as JSON in
-    args.json and then runs `body` (Python, with `args` bound)."""
-    path = os.path.join(directory, "osascript")
+def fake_dialog(directory: str, body: str) -> str:
+    """Writes a stand-in for the dialog program that saves its arguments as
+    JSON in args.json and then runs `body` (Python, with `args` bound)."""
+    path = os.path.join(directory, "dialog")
     with open(path, "w", encoding="utf-8") as f:
         f.write(
             f"#!{sys.executable}\n"
@@ -656,26 +664,109 @@ def fake_osascript(directory: str, body: str) -> str:
     return path
 
 
+def as_osascript(path: str) -> DialogProgram:
+    """The stand-in at `path`, run the way squawk runs osascript."""
+    return DialogProgram((path, "-e", DIALOG_SCRIPT), "osascript")
+
+
+def as_tk(path: str) -> DialogProgram:
+    """The stand-in at `path`, run the way squawk runs its tkinter program."""
+    return DialogProgram((path,), "tk")
+
+
+# Makes a stand-in read the message text the way the tkinter program does.
+READ_TEXT = "text = sys.stdin.buffer.read().decode('utf-8')\n"
+
+
+def saved_args(home: str) -> list[str]:
+    with open(os.path.join(home, "args.json"), encoding="utf-8") as f:
+        args = json.load(f)
+    assert isinstance(args, list)
+    return args
+
+
+AUTO_SEND_ADVICE = ("`squawk auto-send bob on`", "`squawk auto-send --default on`")
+
+
 async def test_no_dialog_means_nothing_is_sent_and_says_how_to_turn_on_auto_send(
     nodes: Nodes,
 ) -> None:
     alice, bob = await nodes.paired()
     # osascript fails as it does without a logged-in screen session.
-    failing = fake_osascript(
+    failing = fake_dialog(
         alice.home,
         "sys.stderr.write('execution error: No user interaction allowed. (-1713)\\n')\nsys.exit(1)",
     )
-    for osascript in (failing, os.path.join(alice.home, "missing-osascript")):
-        c = Captured(alice.home, confirm=None, osascript=osascript)
-        assert await run(["send", "bob", "hello"], c.io) == 1
-        assert c.stdout == ""
-        assert c.stderr.startswith("squawk send: not sent: ")
-        assert "`squawk auto-send bob on`" in c.stderr
-        assert "`squawk auto-send --default on`" in c.stderr
-        if osascript == failing:
-            assert "No user interaction allowed" in c.stderr
+    missing = os.path.join(alice.home, "missing-program")
+    for path in (failing, missing):
+        for program in (as_osascript(path), as_tk(path)):
+            c = Captured(alice.home, confirm=None, dialog=program)
+            assert await run(["send", "bob", "hello"], c.io) == 1
+            assert c.stdout == ""
+            assert c.stderr.startswith("squawk send: not sent: ")
+            for advice in AUTO_SEND_ADVICE:
+                assert advice in c.stderr
+            assert "macOS" not in c.stderr
+            if path == failing:
+                assert "No user interaction allowed" in c.stderr
+            else:
+                assert f"could not run the confirmation dialog program {missing}" in c.stderr
     assert alice.daemon.store.count_outbound() == 0
     assert bob.daemon.store.inbox() == []
+
+
+async def test_without_tkinter_nothing_is_sent_and_says_how_to_install_it(nodes: Nodes) -> None:
+    alice, bob = await nodes.paired()
+    program = fake_dialog(
+        alice.home,
+        "sys.stderr.write(\"tkinter is not installed: No module named 'tkinter'\\n\")\n"
+        f"sys.exit({dialog_tk.EXIT_NO_TKINTER})",
+    )
+    c = Captured(alice.home, confirm=None, dialog=as_tk(program))
+    assert await run(["send", "bob", "hello"], c.io) == 1
+    assert c.stdout == ""
+    assert c.stderr.startswith("squawk send: not sent: the confirmation dialog needs tkinter")
+    assert "No module named 'tkinter'" in c.stderr
+    assert "`sudo apt install python3-tk`" in c.stderr
+    assert "a Python from uv" in c.stderr
+    for advice in AUTO_SEND_ADVICE:
+        assert advice in c.stderr
+    assert alice.daemon.store.count_outbound() == 0
+    assert bob.daemon.store.inbox() == []
+
+
+async def test_without_a_display_nothing_is_sent_and_says_what_the_dialog_needs(
+    nodes: Nodes,
+) -> None:
+    alice, bob = await nodes.paired()
+    program = fake_dialog(
+        alice.home,
+        "sys.stderr.write('no display: no display name and no $DISPLAY environment variable\\n')\n"
+        f"sys.exit({dialog_tk.EXIT_NO_DISPLAY})",
+    )
+    c = Captured(alice.home, confirm=None, dialog=as_tk(program))
+    assert await run(["send", "bob", "hello"], c.io) == 1
+    assert c.stdout == ""
+    assert c.stderr.startswith(
+        "squawk send: not sent: the confirmation dialog needs a desktop session"
+    )
+    assert "no $DISPLAY environment variable" in c.stderr
+    assert "WSLg" in c.stderr and "Windows 11" in c.stderr and "`wsl --update`" in c.stderr
+    for advice in AUTO_SEND_ADVICE:
+        assert advice in c.stderr
+    assert alice.daemon.store.count_outbound() == 0
+    assert bob.daemon.store.inbox() == []
+
+
+async def test_the_tkinter_exit_codes_mean_nothing_special_from_osascript(nodes: Nodes) -> None:
+    alice, _ = await nodes.paired()
+    program = fake_dialog(
+        alice.home, f"sys.stderr.write('some error\\n')\nsys.exit({dialog_tk.EXIT_NO_DISPLAY})"
+    )
+    c = Captured(alice.home, confirm=None, dialog=as_osascript(program))
+    assert await run(["send", "bob", "hello"], c.io) == 1
+    assert "could not show the confirmation dialog (some error)" in c.stderr
+    assert "WSL" not in c.stderr
 
 
 async def test_the_dialog_gets_the_text_as_an_argument_and_its_answer_is_sent(
@@ -683,17 +774,17 @@ async def test_the_dialog_gets_the_text_as_an_argument_and_its_answer_is_sent(
 ) -> None:
     alice, bob = await nodes.paired()
     text = '-e "quoted" & {braces}\nsecond line'
-    osascript = fake_osascript(alice.home, "print('SEND\\nedited ' + args[5])")
-    c = Captured(alice.home, confirm=None, osascript=osascript)
+    program = fake_dialog(alice.home, "print('SEND\\nedited ' + args[5])")
+    c = Captured(alice.home, confirm=None, dialog=as_osascript(program))
     assert await run(["send", "bob", "--", text], c.io) == 0, c.stderr
-    with open(os.path.join(alice.home, "args.json"), encoding="utf-8") as f:
-        args = json.load(f)
+    args = saved_args(alice.home)
     # -e <script> -- <title> <prompt> <text> <timeout>
     assert args[0] == "-e"
     assert "on run argv" in args[1]
     assert text not in args[1]
     assert args[2:4] == ["--", "squawk"]
     assert "to bob" in args[4]
+    assert "(Option-Return starts a new line)" in args[4]
     assert args[5] == text
     match = SENT.match(c.stdout)
     assert match is not None
@@ -701,12 +792,92 @@ async def test_the_dialog_gets_the_text_as_an_argument_and_its_answer_is_sent(
     assert received.body == "edited " + text
 
 
+async def test_the_tkinter_program_gets_the_same_arguments_and_its_own_hint(
+    nodes: Nodes,
+) -> None:
+    alice, bob = await nodes.paired()
+    text = "-starts with a dash\nsecond line"
+    program = fake_dialog(alice.home, READ_TEXT + "print('SEND\\nedited ' + text)")
+    c = Captured(alice.home, confirm=None, dialog=as_tk(program))
+    assert await run(["send", "bob", "--", text], c.io) == 0, c.stderr
+    args = saved_args(alice.home)
+    # --text-on-stdin -- <title> <prompt> <timeout>, and the text on standard input
+    assert args[:3] == ["--text-on-stdin", "--", "squawk"]
+    assert "to bob" in args[3]
+    assert "(Return starts a new line)" in args[3]
+    assert "Option" not in args[3]
+    assert args[4:] == ["300"]
+    match = SENT.match(c.stdout)
+    assert match is not None
+    received = await wait_for(lambda: bob.daemon.store.get_message(match.group(3)))
+    assert received.body == "edited " + text
+
+
+async def test_the_tkinter_program_takes_text_too_long_for_one_argument(nodes: Nodes) -> None:
+    alice, bob = await nodes.paired()
+    # Linux refuses a single argument above 128 KiB.
+    text = "é" + "x" * 300_000
+    program = fake_dialog(alice.home, READ_TEXT + "sys.stdout.write('SEND\\n' + text + '\\n')")
+    c = Captured(alice.home, confirm=None, dialog=as_tk(program), read_stdin=stdin_of(text))
+    assert await run(["send", "bob"], c.io) == 0, c.stderr
+    match = SENT.match(c.stdout)
+    assert match is not None
+    received = await wait_for(lambda: bob.daemon.store.get_message(match.group(3)))
+    assert received.body == text
+
+
+async def test_the_tkinter_program_does_not_get_the_tcl_and_tk_variables(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # With these set, Tcl would run a script of the caller's choice inside the dialog.
+    for name in ("TCL_LIBRARY", "TK_LIBRARY", "TCLLIBPATH", "TCL8_6_TM_PATH"):
+        monkeypatch.setenv(name, "/tmp/planted")
+    monkeypatch.setenv("SQUAWK_TEST_KEPT", "yes")
+    with tempfile.TemporaryDirectory() as directory:
+        program = fake_dialog(
+            directory,
+            "import os\n"
+            "print('SEND\\n' + ' '.join(sorted(n for n in os.environ"
+            " if n.startswith(('TCL', 'TK', 'SQUAWK_TEST')))))",
+        )
+        draft = Draft(to="k", to_name="bob", text="hello", kind="text")
+        assert await dialog_confirm(draft, program=as_tk(program)) == ConfirmResult(
+            "send", "SQUAWK_TEST_KEPT"
+        )
+
+
+async def test_text_that_cannot_be_an_argument_is_not_sent_and_does_not_crash() -> None:
+    # A NUL character cannot be in a command-line argument.
+    with tempfile.TemporaryDirectory() as directory:
+        program = fake_dialog(directory, "print('SEND\\nhello')")
+        draft = Draft(to="k", to_name="bob", text="a\0b", kind="text")
+        result = await dialog_confirm(draft, program=as_osascript(program))
+        assert result.action == "unavailable"
+        assert result.reason.startswith("could not run the confirmation dialog program ")
+        named = Draft(to="k", to_name="b\0b", text="hello", kind="text")
+        result = await dialog_confirm(named, program=as_tk(program))
+        assert result.action == "unavailable"
+
+
+def test_the_dialog_program_is_picked_by_operating_system() -> None:
+    mac = default_dialog_program("darwin")
+    assert mac.kind == "osascript"
+    assert mac.command == ("/usr/bin/osascript", "-e", DIALOG_SCRIPT)
+    for platform in ("linux", "freebsd14"):
+        other = default_dialog_program(platform)
+        assert other.kind == "tk"
+        # Run by path with -I, so nothing in the current directory is imported.
+        assert other.command == (sys.executable, "-I", dialog_tk.__file__)
+    assert default_dialog_program().kind == ("osascript" if sys.platform == "darwin" else "tk")
+
+
 async def test_the_dialog_cancel_answer_sends_nothing(nodes: Nodes) -> None:
     alice, _ = await nodes.paired()
-    osascript = fake_osascript(alice.home, "print('CANCEL')")
-    c = Captured(alice.home, confirm=None, osascript=osascript)
-    assert await run(["send", "bob", "hello"], c.io) == 1
-    assert c.stdout == "Not sent: cancelled.\n"
+    for wrap in (as_osascript, as_tk):
+        program = fake_dialog(alice.home, "print('CANCEL')")
+        c = Captured(alice.home, confirm=None, dialog=wrap(program))
+        assert await run(["send", "bob", "hello"], c.io) == 1
+        assert c.stdout == "Not sent: cancelled.\n"
     assert alice.daemon.store.count_outbound() == 0
 
 

@@ -15,7 +15,13 @@ jobs:
       - run: uv run ruff check
       - run: uv run ruff format --check
       - run: uv run mypy
-      - run: uv run pytest
+      # The tests of the tkinter confirmation dialog open real windows, so
+      # they need a display. xvfb-run gives them a virtual one.
+      - run: sudo apt-get update && sudo apt-get install -y xvfb
+      - run: xvfb-run -a uv run pytest
+        env:
+          # Fail, do not skip, if the dialog tests cannot open a window.
+          SQUAWK_REQUIRE_TK_TESTS: "1"
 
   # After the checks pass on main, read the conventional-commit subjects since
   # the last tag and bump the version: fix -> patch, feat -> minor, and a
