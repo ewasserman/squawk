@@ -446,16 +446,21 @@ Next steps
 def is_wsl() -> bool:
     """Whether this is Linux inside the Windows Subsystem for Linux. The
     kernel there is built by Microsoft and says so in its release name (for
-    example "5.15.167.4-microsoft-standard-WSL2")."""
+    example "5.15.167.4-microsoft-standard-WSL2"). This is true for WSL 1
+    and for WSL 2 with mirrored networking too, where the local network may
+    work; the release name does not tell them apart reliably, so the note
+    says "usually"."""
     return sys.platform == "linux" and "microsoft" in platform.uname().release.lower()
 
 
 WSL_NOTE = """
-This is Linux inside Windows (WSL). WSL gives Linux its own network address,
-so other machines on your local network usually cannot reach squawk here,
-and contacts on the local network will probably not be found. Use a relay
-to reach them:
+This is Linux inside Windows (WSL). WSL usually gives Linux its own network
+address, so that other machines on your local network cannot reach squawk
+here, and contacts on the local network will probably not be found. If
+`squawk peers` does not show your colleague, use a relay:
   squawk setup --relay <url>
+and pair through it instead of step 1 below: one of you runs
+`squawk invite`, the other `squawk pair --code <the code>`.
 """
 
 

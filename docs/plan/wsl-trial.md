@@ -79,7 +79,7 @@ Commands are typed in the Ubuntu terminal unless a step says PowerShell.
    `squawk setup --name "W"`.
    - Expected: it creates the identity, starts the service, adds the hooks
      and the skill, and prints a note that this is Linux inside Windows
-     and that a relay is needed. No error.
+     and that a relay is probably needed. No error.
    - Not yet run.
 7. **Set the relay.** `squawk setup --relay <url>` (add `--allow-plain`
    for a `ws://` test relay), then `squawk relay status`. If it says it
@@ -157,11 +157,13 @@ Commands are typed in the Ubuntu terminal unless a step says PowerShell.
     - Expected: nothing is sent, and the error says the dialog needs a
       desktop session and, on WSL, WSLg.
     - Not yet run.
-18. **No tkinter.** Only if you want to check the message: install squawk
-    on Ubuntu's own Python in a second place,
+18. **No tkinter.** Only if you want to check the message: replace the
+    installed squawk with one on Ubuntu's own Python,
     `uv tool install --no-managed-python --force git+https://github.com/ewasserman/squawk`,
-    and run `squawk send "C" "hello"`. Afterwards install it again as in
-    step 5.
+    and run `squawk send "C" "hello"`. Afterwards put it back on a Python
+    from uv:
+    `uv tool install --managed-python --reinstall git+https://github.com/ewasserman/squawk`,
+    and check that `squawk send "C" "hello"` shows the dialog again.
     - Expected: nothing is sent, and the error says tkinter is missing
       and how to install it (`sudo apt install python3-tk`).
     - Not yet run.

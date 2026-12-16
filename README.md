@@ -310,7 +310,8 @@ on the internet does not need this permission.
 - **The confirmation dialog** is a window, so `squawk send` needs a desktop
   session (X11, or Wayland with XWayland, which the common desktops have)
   and a Python with tkinter. Install squawk with `uv tool install
-  --managed-python` as in the quickstart, or install the system's tkinter
+  --managed-python` as in the quickstart (add `--reinstall` if squawk is
+  already installed), or install the system's tkinter
   (`sudo apt install python3-tk` on Debian and Ubuntu). Over SSH or on a
   server without a desktop, no dialog can be shown and nothing is sent,
   unless auto-send is on for the contact.

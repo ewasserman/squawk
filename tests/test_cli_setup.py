@@ -299,6 +299,9 @@ async def test_setup_inside_wsl_without_a_relay_suggests_one(
     assert WSL_NOTE_START in result.out
     assert "contacts on the local network will probably not be found" in result.out
     assert "squawk setup --relay <url>" in result.out
+    # It says how to pair through the relay, since step 1 of the next steps
+    # (pairing on the local network) will probably not work.
+    assert "squawk invite" in result.out and "squawk pair --code" in result.out
     # The note comes before the next steps, not after them.
     assert result.out.index(WSL_NOTE_START) < result.out.index("Next steps")
 
