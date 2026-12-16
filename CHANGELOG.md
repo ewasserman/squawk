@@ -2,6 +2,44 @@
 
 <!-- version list -->
 
+## v0.7.0 (2026-12-16)
+
+### Bug Fixes
+
+- **confirm**: Review fixes for the tkinter dialog
+  ([`7f6f396`](https://github.com/ewasserman/squawk/commit/7f6f396c1d76139d742bf79a54fa63166b3a8fcf))
+
+- **setup**: Review fixes for the WSL note and the WSL trial steps
+  ([`ebe8ad8`](https://github.com/ewasserman/squawk/commit/ebe8ad899e8d01bf9fb956477802467fe033c4c1))
+
+### Chores
+
+- Skip the beads SessionStart hook when bd is not installed
+  ([`a985228`](https://github.com/ewasserman/squawk/commit/a9852282a90198b40295e5af407ba3b6212e0e47))
+
+### Documentation
+
+- Add the steps for trying squawk inside WSL2 (not yet run)
+  ([`83e1b18`](https://github.com/ewasserman/squawk/commit/83e1b18d591b0f1f5ca27306ac95d58a100530fb))
+
+- Describe Linux support and the untested WSL2 route
+  ([`38949b1`](https://github.com/ewasserman/squawk/commit/38949b1df35c193ec83cff888f1cb8e00fb59834))
+
+### Features
+
+- **confirm**: Add a tkinter confirmation dialog program for systems without osascript
+  ([`9565275`](https://github.com/ewasserman/squawk/commit/9565275b8e6976d688bfee0f78910b7b008f3bcd))
+
+- **confirm**: Use the tkinter dialog on systems other than macOS
+  ([`fd44122`](https://github.com/ewasserman/squawk/commit/fd441223ab64e31c5001f46aefbf21bf5e98c8ac))
+
+- **notify**: Show desktop notifications on Linux through notify-send
+  ([`0306623`](https://github.com/ewasserman/squawk/commit/0306623867aa7be29d77248035d5064812929bd6))
+
+- **setup**: Say that a relay is needed when setup runs inside WSL without one
+  ([`04f3af2`](https://github.com/ewasserman/squawk/commit/04f3af20f311e247844cc772fe8ed8380a8df2d4))
+
+
 ## v0.6.0 (2026-11-24)
 
 ### Bug Fixes
