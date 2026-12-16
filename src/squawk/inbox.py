@@ -236,16 +236,45 @@ def notification_text(from_name: str | None, envelope: Envelope) -> tuple[str, s
     return f"squawk: message from {sender}", body
 
 
-def macos_notify(title: str, text: str, osascript: str = "/usr/bin/osascript") -> None:
-    """Shows a macOS notification without waiting for it. The title and text
-    are passed as arguments, never put inside the script. Does nothing on
-    other systems or when osascript is missing."""
-    if sys.platform != "darwin" or shutil.which(osascript) is None:
-        return
+def _notify_command(
+    title: str, text: str, platform: str, osascript: str, notify_send: str
+) -> list[str] | None:
+    """The command that shows the notification on this system, or None when
+    the system has no program for it."""
+    if platform == "darwin":
+        if shutil.which(osascript) is None:
+            return None
+        # The title and text are arguments, never put inside the script.
+        return [osascript, "-e", _NOTIFY_SCRIPT, title, text]
+    program = shutil.which(notify_send)
+    if program is None:
+        return None
+    # The text comes from another machine. Notification services may read
+    # <b>, <a href> and similar tags in the text of a notification, so the
+    # three characters that make a tag are escaped, as the desktop
+    # notification specification asks. After "--" nothing is read as an
+    # option, so text starting with "-" is shown as it is.
+    body = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return [program, "--app-name=squawk", "--", title, body]
 
+
+def desktop_notify(
+    title: str,
+    text: str,
+    *,
+    platform: str = sys.platform,
+    osascript: str = "/usr/bin/osascript",
+    notify_send: str = "notify-send",
+) -> None:
+    """Shows a desktop notification without waiting for it: through
+    osascript on macOS and through `notify-send` everywhere else. Does
+    nothing when the program is not installed or cannot be started."""
+    command = _notify_command(title, text, platform, osascript, notify_send)
+    if command is None:
+        return
     try:
         child = subprocess.Popen(
-            [osascript, "-e", _NOTIFY_SCRIPT, title, text],
+            command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
