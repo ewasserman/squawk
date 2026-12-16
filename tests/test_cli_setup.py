@@ -4,8 +4,10 @@ real Claude Code configuration."""
 
 import json
 import os
+import platform
 import shutil
 import stat
+import sys
 import tempfile
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -13,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from squawk import cli_setup
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.cli_setup import (
@@ -282,6 +285,72 @@ async def test_setup_with_a_relay_stores_it_and_the_service_connects(
     finally:
         await stop_daemon(machine.squawk)
         await relay.stop()
+
+
+WSL_NOTE_START = "This is Linux inside Windows (WSL)."
+
+
+async def test_setup_inside_wsl_without_a_relay_suggests_one(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_setup, "is_wsl", lambda: True)
+    result = await machine.cli("setup", "--name", "A", "--no-claude")
+    assert result.code == 0, result.err
+    assert WSL_NOTE_START in result.out
+    assert "contacts on the local network will probably not be found" in result.out
+    assert "squawk setup --relay <url>" in result.out
+    # The note comes before the next steps, not after them.
+    assert result.out.index(WSL_NOTE_START) < result.out.index("Next steps")
+
+
+async def test_setup_inside_wsl_with_a_relay_does_not_suggest_one(
+    machine: Machine, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_setup, "is_wsl", lambda: True)
+    relay = RelayServer(str(tmp_path / "relay"), port=0)
+    await relay.start()
+    try:
+        url = f"ws://127.0.0.1:{relay.port}"
+        given = await machine.cli(
+            "setup", "--name", "A", "--no-claude", "--relay", url, "--allow-plain"
+        )
+        assert given.code == 0, given.err
+        assert WSL_NOTE_START not in given.out
+        # Run again without --relay: the relay is already configured.
+        again = await machine.cli("setup", "--no-claude")
+        assert again.code == 0, again.err
+        assert WSL_NOTE_START not in again.out
+    finally:
+        await stop_daemon(machine.squawk)
+        await relay.stop()
+
+
+async def test_setup_outside_wsl_does_not_suggest_a_relay(
+    machine: Machine, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(cli_setup, "is_wsl", lambda: False)
+    result = await machine.cli("setup", "--name", "A", "--no-claude")
+    assert result.code == 0, result.err
+    assert WSL_NOTE_START not in result.out
+
+
+@pytest.mark.parametrize(
+    ("system", "release", "expected"),
+    [
+        ("linux", "5.15.167.4-microsoft-standard-WSL2", True),
+        ("linux", "4.4.0-19041-Microsoft", True),
+        ("linux", "6.8.0-49-generic", False),
+        ("darwin", "24.6.0", False),
+        # Not Linux, whatever the release says.
+        ("darwin", "microsoft", False),
+    ],
+)
+def test_wsl_is_recognised_by_the_kernel_release(
+    monkeypatch: pytest.MonkeyPatch, system: str, release: str, expected: bool
+) -> None:
+    monkeypatch.setattr(sys, "platform", system)
+    monkeypatch.setattr(platform, "uname", lambda: os.uname_result(("s", "n", release, "v", "m")))
+    assert cli_setup.is_wsl() is expected
 
 
 async def test_setup_checks_the_relay_url_before_changing_anything(machine: Machine) -> None:
