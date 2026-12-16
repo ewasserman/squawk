@@ -15,6 +15,10 @@ also need a relay server that both of you can reach: see step 7.
   uv downloads a suitable Python by itself; you do not need to install one.
 - Claude Code 2.1.224 or later, signed in: `claude --version`.
 
+On Windows, squawk runs inside WSL2. That is expected to work and has not
+been tested; the steps to check it are in
+[the WSL trial](plan/wsl-trial.md).
+
 ## 1. Install the `squawk` command
 
 ```bash
