@@ -199,6 +199,47 @@ def test_labels_name_the_repository_and_branch_and_share_the_name_across_worktre
     assert session_label_parts(plain) == ("plain", None, None)
 
 
+def test_squawk_session_label_replaces_the_label_and_leaves_repo_and_branch_alone(
+    home: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`SQUAWK_SESSION_LABEL` names a session the derived label cannot distinguish.
+
+    Several sessions open on one branch of one repository derive the same base
+    label and are told apart only by a "-2"/"-3" suffix, which says nothing
+    about which is which.
+
+    The repository and branch are still reported as found, so that renaming a
+    session does not change which allow or deny patterns it matches.
+
+    The non-git assertion is the important one, because it pins the invariant
+    rather than the feature. `pattern_matches` falls back to the base label
+    when there is no repository name, so outside git the label is the matching
+    key and overriding it would re-scope the session. An earlier revision of
+    this patch honoured the override there and asserted that here, which made
+    the test prove the feature worked while the docstring above it claimed the
+    opposite.
+    """
+    repo = os.path.join(home, "myrepo")
+    os.makedirs(repo)
+    git(repo, "init", "-q", "-b", "main")
+    git(repo, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-q", "--allow-empty",
+        "-m", "x")  # fmt: skip
+    plain = os.path.join(home, "plain")
+    os.makedirs(plain)
+
+    monkeypatch.setenv("SQUAWK_SESSION_LABEL", "rig-332")
+    assert session_label_parts(repo) == ("rig-332", "myrepo", "main")
+    assert session_label_parts(plain) == ("plain", None, None)
+
+    # Set but empty is unset: an operator who clears the variable gets the
+    # derived label back rather than a session with no name.
+    monkeypatch.setenv("SQUAWK_SESSION_LABEL", "   ")
+    assert session_label_parts(repo) == ("myrepo@main", "myrepo", "main")
+
+    monkeypatch.setenv("SQUAWK_SESSION_LABEL", "x" * 300)
+    assert session_label_parts(repo)[0] == "x" * 256
+
+
 # sessions and inbox, against a service in this process
 
 

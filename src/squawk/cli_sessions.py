@@ -69,7 +69,30 @@ def session_label_parts(cwd: str) -> tuple[str, str | None, str | None]:
     In a git repository the label is "<repository>@<branch>". The repository
     name is the folder of the main checkout, so every worktree of one
     repository has the same name. Outside git it is the folder's name.
+
+    `SQUAWK_SESSION_LABEL` replaces the label, for the case the derived one
+    cannot distinguish: several sessions open on one branch of one repository,
+    which come out as "repo@branch", "repo@branch-2", "repo@branch-3" and
+    cannot be told apart by the person addressing them.
+
+    It replaces the label only. The repository and branch are still reported
+    as found, because `pattern_matches` matches an allow or deny pattern
+    against the repository name: renaming a session must not also change
+    which patterns it matches.
+
+    It is ignored outside a git repository, deliberately. There is no
+    repository name there, and `pattern_matches` falls back to the base label
+    instead -- so the label is itself the matching key, and honouring the
+    override would re-scope the session. An allow list of "Acre-*" would stop
+    matching a renamed `~/scratch/Acre-notes`, and a session that never
+    matched could start to.
+
+    A non-git session therefore cannot be renamed. Its folder name is its
+    identity for visibility, so renaming it would necessarily change what it
+    is; giving it a separate display name would mean carrying one beside the
+    base label, through `SessionRecord` and everything that reads it.
     """
+    override = os.environ.get("SQUAWK_SESSION_LABEL", "").strip()
     folder = os.path.basename(os.path.normpath(cwd)) or "session"
     common = common_dir(cwd)
     if common is None:
@@ -84,7 +107,7 @@ def session_label_parts(cwd: str) -> tuple[str, str | None, str | None]:
     if branch is None:
         commit = git(cwd, "rev-parse", "--short", "HEAD")
         branch = None if commit is None else f"detached-{commit}"
-    label = repo if branch is None else f"{repo}@{branch}"
+    label = override or (repo if branch is None else f"{repo}@{branch}")
     return label[:256], repo[:256], None if branch is None else branch[:256]
 
 
