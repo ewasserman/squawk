@@ -597,6 +597,12 @@ class RelayClient:
             login = self._login
             if login is None or login.done:
                 raise _AccessRefused("needs-sign-in")
+            # This attempt is the one `start_login` asked for. If it asked
+            # while the attempt was already under way, its request is still
+            # pending; left pending, it would start another attempt right
+            # after this one, and that one would replace a refusal of the
+            # sign-in ("not permitted") with "needs a sign-in".
+            self._retry_now.clear()
             ok = await self._sign_in(ws, login)
         if ok.get("t") != "ok":
             raise LinkError("the relay did not accept our key")
