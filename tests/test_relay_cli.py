@@ -13,6 +13,7 @@ from typing import Any, cast
 
 import pytest
 
+from osutil import SHORT_TMP
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.cli_messages import format_service_status
@@ -287,7 +288,7 @@ async def cli(home: str, *args: str) -> Result:
 @pytest.fixture
 async def home() -> AsyncIterator[str]:
     # Under /tmp: the service's socket path must stay short.
-    path = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    path = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     try:
         yield path
     finally:

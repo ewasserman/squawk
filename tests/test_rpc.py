@@ -10,6 +10,8 @@ from typing import Any
 
 import pytest
 
+from osutil import SHORT_TMP
+from squawk.localsocket import open_local_connection
 from squawk.rpc import RpcClient, RpcConnection, RpcError, RpcErrorCode, RpcServer
 
 
@@ -35,7 +37,7 @@ class Fixture:
 
     async def raw_exchange(self, text: str) -> Any:
         """Sends raw text and returns the first line the server writes back."""
-        reader, writer = await asyncio.open_unix_connection(self.path)
+        reader, writer = await open_local_connection(self.path)
         writer.write(text.encode())
         line = await reader.readline()
         writer.close()
@@ -45,7 +47,7 @@ class Fixture:
 @pytest.fixture
 async def rpc() -> AsyncIterator[Fixture]:
     # Unix socket paths are limited to about 104 bytes on macOS, so keep it short.
-    directory = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    directory = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     path = os.path.join(directory, "s.sock")
     server = RpcServer()
     await server.listen(path)
@@ -143,7 +145,7 @@ async def test_handles_a_message_split_across_writes_and_several_in_one_write(
     reply = await rpc.raw_exchange('{"jsonrpc":"2.0","id":1,"method":"echo","params":"a"}\n')
     assert reply == {"jsonrpc": "2.0", "id": 1, "result": "a"}
 
-    reader, writer = await asyncio.open_unix_connection(rpc.path)
+    reader, writer = await open_local_connection(rpc.path)
     writer.write(b'{"jsonrpc":"2.0","id":1,"me')
     await writer.drain()
     await asyncio.sleep(0.01)

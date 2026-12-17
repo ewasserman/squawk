@@ -6,7 +6,7 @@ import os
 import re
 import signal
 import sqlite3
-import stat
+import sys
 import time
 from collections.abc import AsyncIterator, Callable
 from typing import Any
@@ -15,6 +15,7 @@ import pytest
 from websockets.asyncio.client import ClientConnection, connect
 from websockets.exceptions import ConnectionClosed, InvalidStatus
 
+from osutil import is_private_dir, is_private_file
 from squawk import jsontext
 from squawk.cli import run
 from squawk.cli_io import CliIo
@@ -384,8 +385,8 @@ async def test_the_relay_key_and_mailboxes_are_kept_in_the_data_directory(
     client = await login(relay, alice)
     await client.close()
     await relay.stop()
-    assert stat.S_IMODE(os.stat(data_dir).st_mode) == 0o700
-    assert stat.S_IMODE(os.stat(os.path.join(data_dir, DB_FILE)).st_mode) == 0o600
+    assert is_private_dir(data_dir)
+    assert is_private_file(os.path.join(data_dir, DB_FILE))
     again = await start_relay()
     assert again.key_id == key
     with sqlite3.connect(os.path.join(data_dir, DB_FILE)) as db:
@@ -1326,6 +1327,7 @@ def test_sighup_applies_a_removal_at_once_even_when_size_and_time_are_unchanged(
     assert access.decide(bob.id) is Decision.ADMITTED
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="Windows has no SIGHUP")
 async def test_sighup_rereads_the_allowed_keys_file(tmp_path: Any, keys_file: str) -> None:
     out: list[str] = []
     stop = asyncio.Event()
@@ -1339,7 +1341,8 @@ async def test_sighup_rereads_the_allowed_keys_file(tmp_path: Any, keys_file: st
         relay = PortOnly(port)
         a = await login(relay, alice)  # type: ignore[arg-type]
         write_keys(keys_file, bob.id)
-        os.kill(os.getpid(), signal.SIGHUP)
+        if sys.platform != "win32":
+            os.kill(os.getpid(), signal.SIGHUP)
         assert await close_code(a.ws) == (4003, "not permitted")
     finally:
         stop.set()

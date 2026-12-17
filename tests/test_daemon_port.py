@@ -9,6 +9,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from osutil import SHORT_TMP
 from squawk.daemon import Daemon
 from squawk.daemon_main import read_last_port, write_last_port
 from squawk.identity import init_identity
@@ -17,7 +18,7 @@ from squawk.network import NetworkTransport
 
 @pytest.fixture
 def home() -> Iterator[str]:
-    folder = tempfile.mkdtemp(prefix="sqport-", dir="/tmp")
+    folder = tempfile.mkdtemp(prefix="sqport-", dir=SHORT_TMP)
     yield folder
     shutil.rmtree(folder, ignore_errors=True)
 

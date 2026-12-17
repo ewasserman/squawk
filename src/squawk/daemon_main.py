@@ -11,13 +11,13 @@ if any, comes from the service's settings (`squawk relay set`).
 
 import asyncio
 import os
-import signal
 import sys
 
 from squawk.config import db_path, squawk_home
 from squawk.daemon import Daemon
 from squawk.inbox import desktop_notify
 from squawk.network import NetworkTransport
+from squawk.osdep import on_stop_signals, use_utf8_stdio
 from squawk.pairing import Pairing
 from squawk.relay_client import RelayClient, relay_client_from_settings
 from squawk.store import Store
@@ -72,26 +72,24 @@ async def run_daemon(home: str | None = None) -> None:
     await daemon.start()
     pairing = Pairing(daemon, transport)
     pairing.start()
-    loop = asyncio.get_running_loop()
     stopping: list[asyncio.Task[None]] = []
 
     def shutdown() -> None:
         stopping.append(asyncio.ensure_future(daemon.stop()))
 
-    for sig in (signal.SIGTERM, signal.SIGINT):
-        loop.add_signal_handler(sig, shutdown)
+    forget_signals = on_stop_signals(shutdown)
     write_last_port(home, transport.port)
     _log(f"listening on {daemon.socket_path} and port {transport.port}")
     try:
         await daemon.when_stopped()
     finally:
         pairing.stop()
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            loop.remove_signal_handler(sig)
+        forget_signals()
     _log("stopped")
 
 
 def main() -> int:
+    use_utf8_stdio()
     try:
         asyncio.run(run_daemon())
     except Exception as err:

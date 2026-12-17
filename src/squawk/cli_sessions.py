@@ -29,6 +29,7 @@ from squawk.cli_messages import (
 from squawk.config import identity_path, run_dir, squawk_home
 from squawk.daemon import MessageNotification, SessionInfo
 from squawk.daemon_control import connect_to_daemon, start_daemon
+from squawk.osdep import make_private_dir
 from squawk.project import common_dir, git, session_project
 from squawk.rpc import RpcClient
 from squawk.timefmt import iso_from_ms, now_ms
@@ -51,7 +52,7 @@ def hook_log(home: str, text: str) -> None:
     """Appends a line to run/hook.log. Never raises."""
     try:
         run = run_dir(home)
-        os.makedirs(run, mode=0o700, exist_ok=True)
+        make_private_dir(run)
         path = hook_log_path(home)
         with contextlib.suppress(OSError):
             if os.path.getsize(path) > HOOK_LOG_MAX_BYTES:

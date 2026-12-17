@@ -1,12 +1,12 @@
 import os
 import sqlite3
-import stat
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, cast
 
 import pytest
 
+from osutil import is_private_file, open_to_others
 from squawk.config import db_path
 from squawk.crypto import ed25519_random_secret_key
 from squawk.envelope import (
@@ -64,26 +64,23 @@ def outgoing(clock: Clock, body: str = "Hello Bob", **extra: Any) -> Envelope:
     return create_envelope(**fields)
 
 
-def mode(file: str) -> int:
-    return stat.S_IMODE(os.stat(file).st_mode)
-
-
 def test_creates_the_database_file_with_mode_0600(store: Store, path: str) -> None:
-    assert mode(path) == 0o600
+    assert is_private_file(path)
 
 
 def test_creates_sqlites_companion_files_with_mode_0600_too(store: Store, path: str) -> None:
     store.upsert_contact(bob.id, "bob")
     for suffix in ["-wal", "-shm"]:
-        assert mode(path + suffix) == 0o600
+        assert is_private_file(path + suffix)
 
 
 def test_tightens_files_left_open_by_an_older_version(path: str, clock: Clock) -> None:
     os.makedirs(os.path.dirname(path))
     sqlite3.connect(path).close()
-    os.chmod(path, 0o644)
+    open_to_others(path)
+    assert not is_private_file(path)
     Store.open(path, now=clock).close()
-    assert mode(path) == 0o600
+    assert is_private_file(path)
 
 
 def test_skips_a_migration_that_another_process_applied_first(store: Store) -> None:

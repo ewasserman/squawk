@@ -1,5 +1,6 @@
-"""A small JSON-RPC 2.0 server and client over unix sockets. Each message is
-one line of JSON followed by "\\n".
+"""A small JSON-RPC 2.0 server and client over unix sockets (on Windows, over
+what `squawk.localsocket` uses in their place). Each message is one line of
+JSON followed by "\\n".
 
 Supported: requests (with an id, answered with a result or an error),
 notifications in both directions (no id, never answered), and server code
@@ -18,6 +19,7 @@ from collections.abc import Awaitable, Callable
 from typing import Any
 
 from squawk import jsontext
+from squawk.localsocket import LocalServer, open_local_connection, start_local_server
 
 
 class RpcErrorCode:
@@ -174,7 +176,7 @@ class RpcServer:
         self._handlers: dict[str, RpcHandler] = {}
         self._on_call = on_call
         self._on_connection = on_connection
-        self._server: asyncio.Server | None = None
+        self._server: LocalServer | None = None
         self._next_id = 1
         self._tasks: set[asyncio.Task[None]] = set()
 
@@ -185,7 +187,7 @@ class RpcServer:
 
     async def listen(self, path: str) -> None:
         """Starts listening on `path`. Raises if the path is in use."""
-        self._server = await asyncio.start_unix_server(self._accept, path, limit=MAX_LINE_BYTES + 1)
+        self._server = await start_local_server(self._accept, path, limit=MAX_LINE_BYTES + 1)
 
     async def close(self) -> None:
         """Stops accepting connections and drops every open connection.
@@ -310,7 +312,7 @@ class RpcClient:
     @classmethod
     async def connect(cls, path: str) -> "RpcClient":
         """Connects to the server listening on `path`. Raises OSError if nothing is listening."""
-        reader, writer = await asyncio.open_unix_connection(path, limit=MAX_LINE_BYTES + 1)
+        reader, writer = await open_local_connection(path, limit=MAX_LINE_BYTES + 1)
         return cls(reader, writer)
 
     @property

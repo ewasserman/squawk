@@ -9,6 +9,7 @@ cli.py). `squawk help` lists it with its summary.
 """
 
 import asyncio
+import errno
 import os
 import sys
 from collections.abc import Awaitable, Callable, Mapping
@@ -34,7 +35,13 @@ def _write_stdout(text: str) -> None:
     try:
         sys.stdout.write(text)
         sys.stdout.flush()
-    except BrokenPipeError:
+    except OSError as err:
+        # Windows reports a closed pipe as "invalid argument".
+        closed = isinstance(err, BrokenPipeError) or (
+            sys.platform == "win32" and err.errno == errno.EINVAL
+        )
+        if not closed:
+            raise
         # Output goes to a program that stopped reading (such as
         # `squawk tail | head`): exit at once and quietly.
         # Raising would not work everywhere, because some

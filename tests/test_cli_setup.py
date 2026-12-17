@@ -15,6 +15,7 @@ from pathlib import Path
 
 import pytest
 
+from osutil import SHORT_TMP, WINDOWS, is_private_file
 from squawk import cli_setup
 from squawk.cli import run
 from squawk.cli_io import CliIo
@@ -22,6 +23,7 @@ from squawk.cli_setup import (
     SKILL_TEXT,
     hook_command,
     is_squawk_hook,
+    powershell_quote,
     with_squawk_hooks,
     without_squawk_hooks,
 )
@@ -40,16 +42,24 @@ class Machine:
     """A temporary home with a squawk home, a Claude Code folder and a fake `claude`."""
 
     def __init__(self, version: str = "2.1.330 (Claude Code)") -> None:
-        self.root = tempfile.mkdtemp(prefix="sqs-", dir="/tmp")
+        self.root = tempfile.mkdtemp(prefix="sqs-", dir=SHORT_TMP)
         self.home = os.path.join(self.root, "h")
         self.squawk = os.path.join(self.root, "sq")
         self.claude_dir = os.path.join(self.home, "claude-config")
         self.claude_log = os.path.join(self.root, "claude.log")
-        self.claude = os.path.join(self.root, "claude")
+        self.claude = os.path.join(self.root, "claude.cmd" if WINDOWS else "claude")
         os.makedirs(self.home)
         self.set_version(version)
 
     def set_version(self, version: str) -> None:
+        if WINDOWS:
+            with open(self.claude, "w") as f:
+                f.write(
+                    "@echo off\n"
+                    f'echo %*>>"{self.claude_log}"\n'
+                    f'if "%~1"=="--version" echo {version}\n'
+                )
+            return
         with open(self.claude, "w") as f:
             f.write(
                 "#!/bin/sh\n"
@@ -60,7 +70,10 @@ class Machine:
 
     @property
     def env(self) -> dict[str, str]:
+        # No program starts on Windows without SYSTEMROOT.
+        needed = {k: v for k, v in os.environ.items() if WINDOWS and k.upper() == "SYSTEMROOT"}
         return {
+            **needed,
             "HOME": self.home,
             "CLAUDE_CONFIG_DIR": self.claude_dir,
             "SQUAWK_HOME": self.squawk,
@@ -148,10 +161,16 @@ async def test_setup_creates_the_identity_starts_the_service_and_adds_hooks_and_
     assert start["type"] == "command" and start["timeout"] == 15
     assert end["timeout"] == 5
     # The squawk home is not the default one, so the command names it.
-    assert start["command"].startswith(f"SQUAWK_HOME={machine.squawk} ")
+    if WINDOWS:
+        assert start["shell"] == "powershell" and end["shell"] == "powershell"
+        assert start["command"].startswith(f"$env:SQUAWK_HOME = '{machine.squawk}'; & '")
+        program = start["command"].split("& '")[1].split("'")[0]
+    else:
+        assert "shell" not in start
+        assert start["command"].startswith(f"SQUAWK_HOME={machine.squawk} ")
+        program = start["command"].split(" ")[1]
     assert start["command"].endswith(" hook session-start")
     assert end["command"].endswith(" hook session-end")
-    program = start["command"].split(" ")[1]
     assert os.path.isabs(program)
 
     with open(machine.settings_path + ".squawk-backup") as f:
@@ -352,7 +371,9 @@ def test_wsl_is_recognised_by_the_kernel_release(
     monkeypatch: pytest.MonkeyPatch, system: str, release: str, expected: bool
 ) -> None:
     monkeypatch.setattr(sys, "platform", system)
-    monkeypatch.setattr(platform, "uname", lambda: os.uname_result(("s", "n", release, "v", "m")))
+    monkeypatch.setattr(
+        platform, "uname", lambda: platform.uname_result("s", "n", release, "v", "m")
+    )
     assert cli_setup.is_wsl() is expected
 
 
@@ -374,7 +395,7 @@ def test_the_skill_tells_how_to_pair_across_networks() -> None:
 
 async def test_a_new_settings_file_is_private(machine: Machine) -> None:
     assert (await machine.cli("setup", "--name", "A")).code == 0
-    assert stat.S_IMODE(os.stat(machine.settings_path).st_mode) == 0o600
+    assert is_private_file(machine.settings_path)
     assert set(squawk_hooks(machine.settings())) == {"SessionStart", "SessionEnd"}
 
 
@@ -385,31 +406,67 @@ def test_hook_entries_are_recognised_by_their_command() -> None:
     assert not is_squawk_hook({"command": "echo squawk"})
     assert not is_squawk_hook({"command": "squawk hook session-start && rm -rf /"})
     assert not is_squawk_hook("squawk hook session-start")
-    command = hook_command("SessionStart", "/home/sq", "/home/sq", ["/opt/my bin/squawk"])
+    command = hook_command("SessionStart", "/home/sq", "/home/sq", ["/opt/my bin/squawk"], "linux")
     assert command == "'/opt/my bin/squawk' hook session-start"
     settings = with_squawk_hooks({}, {"SessionStart": command, "SessionEnd": command})
     assert without_squawk_hooks(settings) == {}
 
 
+def test_windows_hooks_are_written_for_powershell() -> None:
+    program = ["C:\\Users\\O'Neil\\.local\\bin\\squawk.exe"]
+    home = "C:\\Users\\O'Neil\\.config\\squawk"
+    command = hook_command("SessionStart", home, home, program, "win32")
+    assert command == "& 'C:\\Users\\O''Neil\\.local\\bin\\squawk.exe' hook session-start"
+    assert is_squawk_hook({"command": command})
+    other = hook_command("SessionEnd", "D:\\sq home", home, program, "win32")
+    assert other == (
+        "$env:SQUAWK_HOME = 'D:\\sq home'; "
+        "& 'C:\\Users\\O''Neil\\.local\\bin\\squawk.exe' hook session-end"
+    )
+    assert is_squawk_hook({"command": other})
+    module = hook_command(
+        "SessionEnd", home, home, ["C:\\py\\python.exe", "-m", "squawk.cli"], "win32"
+    )
+    assert module == "& 'C:\\py\\python.exe' -m squawk.cli hook session-end"
+    assert is_squawk_hook({"command": module})
+    # Curly quotes end a PowerShell string like straight ones; they are doubled too.
+    assert powershell_quote("a\u2019b") == "'a\u2019\u2019b'"
+
+    settings = with_squawk_hooks({}, {"SessionStart": command, "SessionEnd": other}, "win32")
+    handler = settings["hooks"]["SessionStart"][0]["hooks"][0]
+    assert handler == {
+        "type": "command",
+        "command": command,
+        "timeout": 15,
+        "shell": "powershell",
+    }
+    assert without_squawk_hooks(settings) == {}
+    # Elsewhere the entry names no shell.
+    plain = with_squawk_hooks({}, {"SessionStart": "/a/squawk hook session-start"}, "linux")
+    assert "shell" not in plain["hooks"]["SessionStart"][0]["hooks"][0]
+
+
 def test_path_warning_only_when_squawk_is_not_on_the_path() -> None:
     from squawk.cli_setup import squawk_path_warning
 
-    folder = tempfile.mkdtemp(prefix="sqp-", dir="/tmp")
+    folder = tempfile.mkdtemp(prefix="sqp-", dir=SHORT_TMP)
     try:
         assert squawk_path_warning({"PATH": folder}) is not None
-        program = os.path.join(folder, "squawk")
+        # Windows finds a program by its extension, not by a permission bit.
+        program = os.path.join(folder, "squawk.cmd" if WINDOWS else "squawk")
         with open(program, "w") as f:
-            f.write("#!/bin/sh\n")
+            f.write("@echo off\n" if WINDOWS else "#!/bin/sh\n")
         os.chmod(program, 0o755)
         assert squawk_path_warning({"PATH": folder}) is None
     finally:
         shutil.rmtree(folder)
 
 
+@pytest.mark.skipif(WINDOWS, reason="needs symbolic links and permission bits")
 def test_writing_settings_through_a_symlink_keeps_the_link() -> None:
     from squawk.cli_setup import BACKUP_SUFFIX, write_settings
 
-    root = tempfile.mkdtemp(prefix="sql-", dir="/tmp")
+    root = tempfile.mkdtemp(prefix="sql-", dir=SHORT_TMP)
     try:
         dotfiles = os.path.join(root, "dotfiles")
         claude_dir = os.path.join(root, "claude")

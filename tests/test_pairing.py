@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from websockets.asyncio.client import connect
 
+from osutil import SHORT_TMP
 from squawk.config import socket_path
 from squawk.crypto import ed25519_random_secret_key, random_bytes
 from squawk.daemon import Daemon
@@ -55,7 +56,7 @@ class Nodes:
     async def start(self, name: str, timeout_ms: int = 10_000) -> Node:
         """Starts a service on loopback with no mDNS and no address book, so
         only saved addresses work."""
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         transport = NetworkTransport(

@@ -16,6 +16,7 @@ from typing import TypeVar
 
 from squawk.crypto import ed25519_random_secret_key
 from squawk.encoding import from_base64url, to_base64url
+from squawk.osdep import restrict_to_owner
 
 _T = TypeVar("_T")
 
@@ -145,7 +146,8 @@ class RelayStore:
         os.makedirs(parent, mode=0o700, exist_ok=True)
         try:
             os.mkdir(data_dir, 0o700)
-            os.chmod(data_dir, 0o700)  # mkdir's mode is reduced by the umask.
+            # mkdir's mode is reduced by the umask, and ignored by older Pythons on Windows.
+            restrict_to_owner(data_dir, directory=True)
         except FileExistsError:
             pass
         path = os.path.join(data_dir, DB_FILE)
@@ -160,7 +162,7 @@ class RelayStore:
             os.umask(previous_umask)
         for file in (path, f"{path}-wal", f"{path}-shm"):
             if os.path.exists(file):
-                os.chmod(file, 0o600)
+                restrict_to_owner(file)
         return store
 
     @classmethod

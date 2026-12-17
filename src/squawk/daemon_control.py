@@ -18,6 +18,7 @@ from typing import cast
 
 from squawk.config import log_path, pid_path, run_dir, socket_path
 from squawk.daemon import StatusResult
+from squawk.osdep import make_private_dir, process_is_alive, spawn_detached
 from squawk.rpc import RpcClient
 
 
@@ -81,19 +82,17 @@ async def start_daemon(
     if existing is not None:
         return StartResult(pid=existing["pid"], already_running=True)
     run = run_dir(home)
-    os.makedirs(run, mode=0o700, exist_ok=True)
+    make_private_dir(run)
     log = os.open(log_path(home), os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
     try:
-        child = subprocess.Popen(
+        child = spawn_detached(
             # -P: do not put the current directory on the module search path.
             [sys.executable, "-P", "-m", "squawk.daemon_main"],
-            stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
             env={**(os.environ if env is None else env), "SQUAWK_HOME": home},
             # Not the caller's folder, which the service would otherwise keep in use.
             cwd=home,
-            start_new_session=True,
         )
     finally:
         os.close(log)
@@ -142,19 +141,13 @@ def _is_alive(pid: int) -> bool:
             return True
         _children.pop(pid, None)
         return False
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    except PermissionError:
-        # It exists but belongs to someone else.
-        return True
-    return True
+    return process_is_alive(pid)
 
 
 async def stop_daemon(home: str, timeout_ms: int = 5_000) -> bool:
     """Asks the service to stop over the socket. If it answers on the socket
-    but the stop call fails, sends SIGTERM to the pid in the pid file. Waits
+    but the stop call fails, sends SIGTERM to the pid in the pid file (on
+    Windows that ends the process at once). Waits
     up to `timeout_ms` for it to exit. Returns False if it was not running (and
     then removes any pid file left behind, without signalling that pid)."""
     pid = _read_pid(home)

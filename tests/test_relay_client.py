@@ -14,6 +14,7 @@ import pytest
 from websockets.asyncio.server import ServerConnection, serve
 from websockets.exceptions import ConnectionClosed
 
+from osutil import SHORT_TMP
 from squawk import jsontext
 from squawk.crypto import ed25519_random_secret_key
 from squawk.daemon import SHARE_SESSIONS_KEY, Daemon
@@ -54,7 +55,7 @@ class Setup:
         """Direct addresses; empty means no direct route between services."""
 
     def make_home(self, name: str) -> str:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         return home
@@ -389,7 +390,7 @@ async def test_a_relay_that_wants_a_sign_in_is_reported_and_not_retried_at_once(
 
     async with serve(wants_sign_in, "127.0.0.1", 0) as server:
         port = server.sockets[0].getsockname()[1]
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         init_identity(home, "alice")
         client = RelayClient(f"ws://127.0.0.1:{port}", allow_plain=True, backoff_min_ms=50)
         transport = NetworkTransport(host="127.0.0.1", discovery=False, relay=client)
@@ -429,7 +430,7 @@ async def _fake_relay_sending(login_frame: dict[str, Any]) -> Any:
 
 
 async def _client_for(port: int) -> tuple[Daemon, RelayClient, str]:
-    home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     init_identity(home, "alice")
     client = RelayClient(f"ws://127.0.0.1:{port}", allow_plain=True, backoff_min_ms=50)
     daemon = Daemon(

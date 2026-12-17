@@ -3,7 +3,6 @@
 import asyncio
 import os
 import shutil
-import stat
 import subprocess
 import tempfile
 from collections.abc import AsyncIterator, Callable
@@ -12,6 +11,7 @@ from typing import Any
 import pytest
 
 from fake_inbox import FakeInbox, Inboxes
+from osutil import SHORT_TMP, is_private_dir, is_private_file
 from squawk import jsontext
 from squawk.config import pid_path, run_dir, socket_path
 from squawk.crypto import ed25519_random_secret_key
@@ -139,7 +139,7 @@ def body_of(text: str) -> str:
 @pytest.fixture
 async def env() -> AsyncIterator[Env]:
     # Unix socket paths are limited to about 104 bytes on macOS, so keep it short.
-    home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     me = init_identity(home, "me")
     transport = RecordingTransport()
     inboxes = Inboxes()
@@ -590,7 +590,8 @@ async def test_sessions_registered_by_an_older_squawk_get_their_root_at_start(en
     env.daemon = env.make_daemon()
     await env.daemon.start()
     [record] = env.daemon.store.list_sessions()
-    assert (record.project, record.root) == (None, "/work/old")
+    # Worked out again from the folder, so written the way this system writes paths.
+    assert (record.project, record.root) == (None, os.path.normpath("/work/old"))
     env.daemon.change_session_patterns("deny", "/work")
     assert env.daemon.sessions_for_peer()["sessions"] == []
     assert old.label == "old"
@@ -882,8 +883,8 @@ async def test_stop_over_the_socket_shuts_the_service_down(env: Env) -> None:
 async def test_uses_mode_0700_for_run_and_0600_for_the_socket_and_writes_a_pid_file(
     env: Env,
 ) -> None:
-    assert stat.S_IMODE(os.stat(run_dir(env.home)).st_mode) == 0o700
-    assert stat.S_IMODE(os.stat(socket_path(env.home)).st_mode) == 0o600
+    assert is_private_dir(run_dir(env.home))
+    assert is_private_file(socket_path(env.home))
     assert os.path.isfile(pid_path(env.home))
     with open(pid_path(env.home)) as f:
         assert f.read() == f"{os.getpid()}\n"

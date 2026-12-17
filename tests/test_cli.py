@@ -12,6 +12,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from osutil import SHORT_TMP, alive
 from squawk.cli import COMMANDS, run, usage
 from squawk.cli_args import Opt, ParseArgsError, parse_args
 from squawk.cli_io import CliIo
@@ -22,7 +23,7 @@ from squawk.identity import fingerprint, load_identity
 
 @pytest.fixture
 def home() -> Iterator[str]:
-    directory = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    directory = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     try:
         yield directory
     finally:
@@ -127,14 +128,6 @@ def squawk(home: str, *args: str) -> subprocess.CompletedProcess[str]:
         text=True,
         timeout=30,
     )
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 def test_daemon_starts_reports_status_and_stops_the_background_service(home: str) -> None:

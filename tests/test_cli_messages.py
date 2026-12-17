@@ -6,7 +6,6 @@ import json
 import os
 import re
 import shutil
-import signal
 import subprocess
 import sys
 import tempfile
@@ -16,6 +15,7 @@ from typing import Any
 
 import pytest
 
+from osutil import SHORT_TMP, WINDOWS, ask_to_stop, script_command, stoppable
 from squawk import dialog_tk
 from squawk.cli import run
 from squawk.cli_io import NOT_RUNNING_MESSAGE, CliIo
@@ -65,7 +65,7 @@ class Nodes:
         """key id -> address, shared by the nodes in a test (stands in for mDNS)."""
 
     def make_home(self, name: str) -> str:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         return home
@@ -340,6 +340,7 @@ def squawk_process(home: str, *args: str, **kwargs: Any) -> "subprocess.Popen[st
         [sys.executable, "-m", "squawk.cli", *args],
         env={**os.environ, "SQUAWK_HOME": home, "PYTHONPATH": SRC},
         text=True,
+        **stoppable(),
         **kwargs,
     )
 
@@ -364,7 +365,7 @@ async def test_tail_runs_as_a_real_process_and_stops_cleanly_on_sigterm(nodes: N
             (before, "waiting for you"),
             (live, "are you there?"),
         ]
-        child.send_signal(signal.SIGTERM)
+        ask_to_stop(child)
         assert await asyncio.to_thread(child.wait, 10) == 0
         assert child.stderr.read() == ""
     finally:
@@ -656,6 +657,9 @@ def fake_dialog(directory: str, body: str) -> str:
         f.write(
             f"#!{sys.executable}\n"
             "import json, sys\n"
+            # What it prints is read as UTF-8 with "\n" line ends, which is
+            # not what Python writes to a pipe on Windows.
+            "sys.stdout.reconfigure(encoding='utf-8', newline='\\n')\n"
             "args = sys.argv[1:]\n"
             f"json.dump(args, open({os.path.join(directory, 'args.json')!r}, 'w'))\n"
             f"{body}\n"
@@ -664,14 +668,20 @@ def fake_dialog(directory: str, body: str) -> str:
     return path
 
 
+def _stand_in(path: str) -> tuple[str, ...]:
+    """How to run the stand-in at `path`. A program that is not there is
+    named as it is, so that starting it fails on every system."""
+    return script_command(path) if os.path.exists(path) else (path,)
+
+
 def as_osascript(path: str) -> DialogProgram:
     """The stand-in at `path`, run the way squawk runs osascript."""
-    return DialogProgram((path, "-e", DIALOG_SCRIPT), "osascript")
+    return DialogProgram((*_stand_in(path), "-e", DIALOG_SCRIPT), "osascript")
 
 
 def as_tk(path: str) -> DialogProgram:
     """The stand-in at `path`, run the way squawk runs its tkinter program."""
-    return DialogProgram((path,), "tk")
+    return DialogProgram(_stand_in(path), "tk")
 
 
 # Makes a stand-in read the message text the way the tkinter program does.
@@ -727,7 +737,10 @@ async def test_without_tkinter_nothing_is_sent_and_says_how_to_install_it(nodes:
     assert c.stdout == ""
     assert c.stderr.startswith("squawk send: not sent: the confirmation dialog needs tkinter")
     assert "No module named 'tkinter'" in c.stderr
-    assert "`sudo apt install python3-tk`" in c.stderr
+    if WINDOWS:
+        assert "tcl/tk and IDLE" in c.stderr
+    else:
+        assert "`sudo apt install python3-tk`" in c.stderr
     assert "a Python from uv" in c.stderr
     for advice in AUTO_SEND_ADVICE:
         assert advice in c.stderr
@@ -838,7 +851,7 @@ async def test_the_tkinter_program_does_not_get_the_tcl_and_tk_variables(
             directory,
             "import os\n"
             "print('SEND\\n' + ' '.join(sorted(n for n in os.environ"
-            " if n.startswith(('TCL', 'TK', 'SQUAWK_TEST')))))",
+            " if n.startswith(('TCL', 'TK', 'SQUAWK_TEST_KEPT')))))",
         )
         draft = Draft(to="k", to_name="bob", text="hello", kind="text")
         assert await dialog_confirm(draft, program=as_tk(program)) == ConfirmResult(

@@ -11,6 +11,7 @@ from typing import Any
 
 import pytest
 
+from osutil import SHORT_TMP
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.daemon import Daemon
@@ -35,7 +36,7 @@ class Nodes:
         self.nodes: list[Node] = []
 
     def make_home(self) -> str:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         return home
 

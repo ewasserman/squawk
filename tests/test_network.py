@@ -11,6 +11,7 @@ from typing import Any
 import pytest
 from websockets.asyncio.client import connect
 
+from osutil import SHORT_TMP
 from squawk.config import db_path
 from squawk.crypto import ed25519_random_secret_key
 from squawk.daemon import Daemon
@@ -58,7 +59,7 @@ class Net:
         """key id -> address, shared by all nodes in a test (stands in for mDNS)."""
 
     def make_home(self, name: str) -> str:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         return home

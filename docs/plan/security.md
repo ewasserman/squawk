@@ -237,6 +237,18 @@ impersonates the user to their contacts.
   *Tasks 3, 5.*
 - The local socket that sessions use to talk to the service is mode 0600 in a
   0700 directory, so only the same user can send messages as them. *Task 7.*
+- Windows has no file modes. There the directory, the key file, the
+  database files and the file that names the local socket get an access
+  list that names only the user's account, SYSTEM and the Administrators
+  group and inherits nothing from the folder above
+  (`squawk.osdep.restrict_to_owner`). Tests check it. The local socket
+  itself is a TCP port on 127.0.0.1, which any program on the machine can
+  connect to, so each connection starts with both ends proving, with an
+  HMAC over fresh random values, that they know a random key kept in that
+  file (`squawk.localsocket`). The command sends nothing before the service
+  has proved itself, and the service answers nothing before the command
+  has. A session's inbox is a named pipe that Claude Code creates and
+  protects with the session's token.
 - The key is not encrypted with a passphrase, because the service has to run
   unattended. Any program running as the same user can read it; this is the
   same trust level as an SSH key without a passphrase. Storing the key in the

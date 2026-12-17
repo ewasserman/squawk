@@ -57,6 +57,8 @@ from squawk.inbox import (
     post_to_inbox,
     unique_label,
 )
+from squawk.localsocket import inbox_exists
+from squawk.osdep import restrict_to_owner
 from squawk.project import (
     MAX_PATTERNS,
     PATTERN_MAX,
@@ -528,7 +530,7 @@ class Daemon:
         self._identity = load_identity(self.home)
         run = run_dir(self.home)
         os.makedirs(run, mode=0o700, exist_ok=True)
-        os.chmod(run, 0o700)
+        restrict_to_owner(run, directory=True)
         if await _socket_answers(self.socket_path):
             raise DaemonRunningError(self.socket_path)
         # Nothing answered, so any socket file left behind is stale.
@@ -541,7 +543,7 @@ class Daemon:
         server = RpcServer()
         self._register_methods(server)
         await server.listen(self.socket_path)
-        os.chmod(self.socket_path, 0o600)
+        restrict_to_owner(self.socket_path)
         self._server = server
         fd = os.open(pid_path(self.home), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
         with os.fdopen(fd, "w") as f:
@@ -883,7 +885,7 @@ class Daemon:
                 await post_to_inbox(target.socket_path, target.token, text)
             except (OSError, TimeoutError) as err:
                 _log(f"could not write message {message.id} into session {target.label}: {err}")
-                if os.path.exists(target.socket_path):
+                if inbox_exists(target.socket_path):
                     self._unreachable_since.setdefault(target.session_id, self._now())
                 else:
                     self._forget(target.session_id)

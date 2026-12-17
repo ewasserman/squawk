@@ -3,8 +3,8 @@
 
 The tests that open a window need a display. On Linux, CI gives them a
 virtual one (xvfb). They are skipped where there is no display, and on macOS
-(where squawk uses osascript, and the windows would appear on the screen of
-whoever runs the tests) unless SQUAWK_TEST_TK=1. With
+and Windows (where the windows would appear on the screen of whoever runs
+the tests) unless SQUAWK_TEST_TK=1. With
 SQUAWK_REQUIRE_TK_TESTS=1, as in CI, a missing display is a failure and not
 a skip, so the tests cannot silently stop running there.
 """
@@ -34,10 +34,10 @@ HAS_TKINTER = importlib.util.find_spec("_tkinter") is not None
 def _why_no_window() -> str | None:
     if not HAS_TKINTER:
         return "this Python has no tkinter"
-    if sys.platform == "darwin":
+    if sys.platform in ("darwin", "win32"):
         if os.environ.get("SQUAWK_TEST_TK") == "1":
             return None
-        return "opens windows on the screen; set SQUAWK_TEST_TK=1 to run on macOS"
+        return "opens windows on the screen; set SQUAWK_TEST_TK=1 to run on macOS or Windows"
     if not os.environ.get("DISPLAY"):
         return "no display (run under xvfb-run)"
     return None
@@ -237,7 +237,9 @@ def test_the_program_runs_by_its_path(window: None) -> None:
     assert answer(result) == "GAVEUP\n"
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="macOS always has a display for tkinter")
+@pytest.mark.skipif(
+    sys.platform in ("darwin", "win32"), reason="macOS and Windows always have a display"
+)
 @pytest.mark.skipif(not HAS_TKINTER, reason="this Python has no tkinter")
 def test_no_display_exits_with_its_own_code_and_one_line() -> None:
     env = {k: v for k, v in os.environ.items() if k not in ("DISPLAY", "WAYLAND_DISPLAY")}
@@ -306,7 +308,9 @@ async def test_squawk_send_starts_the_program_and_reads_its_answer(window: None)
     assert result == ConfirmResult("timeout", DRAFT.text)
 
 
-@pytest.mark.skipif(sys.platform == "darwin", reason="macOS always has a display for tkinter")
+@pytest.mark.skipif(
+    sys.platform in ("darwin", "win32"), reason="macOS and Windows always have a display"
+)
 @pytest.mark.skipif(not HAS_TKINTER, reason="this Python has no tkinter")
 async def test_squawk_send_explains_a_missing_display(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("DISPLAY", raising=False)

@@ -34,6 +34,7 @@ from squawk.identity import (
     init_identity,
     load_identity,
 )
+from squawk.osdep import use_utf8_stdio
 from squawk.version import VERSION
 
 
@@ -146,6 +147,7 @@ def main(argv: Sequence[str] | None = None) -> int:
     `squawk tail | head`), it exits quietly with code 0.
     """
     args = list(sys.argv[1:] if argv is None else argv)
+    use_utf8_stdio()
     try:
         return asyncio.run(run(args))
     except BrokenPipeError:

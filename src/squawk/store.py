@@ -22,6 +22,7 @@ from typing import Literal, TypeVar, cast
 
 from squawk import jsontext
 from squawk.envelope import MESSAGE_KINDS, Envelope, MessageKind, parse_envelope, parse_receipt
+from squawk.osdep import make_private_dir, restrict_to_owner
 from squawk.timefmt import iso_from_ms, ms_from_datetime, now_ms, parse_iso_ms
 
 MIGRATIONS: tuple[str, ...] = (
@@ -423,7 +424,7 @@ class Store:
             store = make(sqlite3.connect(path, autocommit=True))
             store._configure()
             return store
-        os.makedirs(os.path.dirname(path) or ".", mode=0o700, exist_ok=True)
+        make_private_dir(os.path.dirname(path) or ".")
         # SQLite creates its files with the process umask; make that
         # owner-only while opening so no file is ever readable by others.
         previous_umask = os.umask(0o077)
@@ -436,7 +437,7 @@ class Store:
         # Files left by an older version may have been created more openly.
         for file in (path, f"{path}-wal", f"{path}-shm"):
             if os.path.exists(file):
-                os.chmod(file, 0o600)
+                restrict_to_owner(file)
         return store
 
     def _configure(self) -> None:

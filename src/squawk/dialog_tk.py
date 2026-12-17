@@ -74,7 +74,11 @@ class Dialog:
         frame = ttk.Frame(tk, padding=16)
         frame.pack(fill="both", expand=True)
 
-        label = ttk.Label(frame, text=prompt, wraplength=_PROMPT_WIDTH_PX, justify="left")
+        wrap = _PROMPT_WIDTH_PX
+        if sys.platform == "win32":
+            # Text is drawn larger on a scaled screen; keep the prompt as wide.
+            wrap = round(wrap * max(1.0, tk.winfo_fpixels("1i") / 96))
+        label = ttk.Label(frame, text=prompt, wraplength=wrap, justify="left")
         label.pack(fill="x", anchor="w")
 
         field_frame = ttk.Frame(frame)
@@ -178,6 +182,18 @@ class Dialog:
         return "break"
 
 
+def _draw_sharply() -> None:
+    """On Windows, says that this program draws at the screen's own
+    resolution. Without it Windows draws the window small and stretches it,
+    which is blurred on a screen scaled above 100%. Does nothing elsewhere,
+    or where Windows refuses."""
+    if sys.platform == "win32":
+        import ctypes
+
+        with contextlib.suppress(Exception):
+            ctypes.windll.shcore.SetProcessDpiAwareness(1)
+
+
 def _one_line(error: BaseException) -> str:
     return " ".join(str(error).split()) or type(error).__name__
 
@@ -217,6 +233,7 @@ def run(argv: list[str], on_ready: Callable[[Dialog], None] | None = None) -> in
     except ImportError as error:
         sys.stderr.write(f"tkinter is not installed: {_one_line(error)}\n")
         return EXIT_NO_TKINTER
+    _draw_sharply()
     try:
         tk = tkinter.Tk()
     except tkinter.TclError as error:
