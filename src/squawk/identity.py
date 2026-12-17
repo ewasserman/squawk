@@ -3,7 +3,6 @@
 import contextlib
 import hashlib
 import os
-import pwd
 import re
 import socket
 from dataclasses import dataclass
@@ -17,6 +16,7 @@ from squawk.crypto import (
     ed25519_secret_to_x25519,
 )
 from squawk.encoding import from_base64url, key_id, to_base64url
+from squawk.osdep import restrict_to_owner, user_name
 from squawk.timefmt import iso_from_ms, now_ms
 
 
@@ -55,10 +55,8 @@ def default_display_name() -> str:
     """The name used when `squawk init` is not given one, e.g. "alice@laptop"."""
     full_host = socket.gethostname()
     host = full_host.split(".")[0] or full_host
-    user = ""
-    # There is no passwd entry for some users; use the host alone then.
-    with contextlib.suppress(KeyError):
-        user = pwd.getpwuid(os.getuid()).pw_name
+    # The user's name is not always known; use the host alone then.
+    user = user_name()
     return f"{user}@{host}" if user else host
 
 
@@ -83,9 +81,9 @@ def _make_home(home: str) -> None:
         os.mkdir(home, 0o700)
     except FileExistsError:
         return
-    # mkdir's mode is applied after the umask, so set it again on a directory
-    # this call created.
-    os.chmod(home, 0o700)
+    # mkdir's mode is applied after the umask (and not at all on Windows
+    # before Python 3.12.4), so set it again on a directory this call created.
+    restrict_to_owner(home, directory=True)
 
 
 def init_identity(home: str, name: str | None = None) -> Identity:
@@ -116,9 +114,17 @@ def init_identity(home: str, name: str | None = None) -> Identity:
         fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     except FileExistsError:
         raise IdentityExistsError(path) from None
-    with os.fdopen(fd, "w", encoding="utf-8") as f:
-        f.write(jsontext.stringify(file, indent="\t") + "\n")
-    os.chmod(path, 0o600)
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            # Owner-only before the key is in it. The mode given to os.open
+            # does that already, except on Windows.
+            restrict_to_owner(path)
+            f.write(jsontext.stringify(file, indent="\t") + "\n")
+    except BaseException:
+        # Do not leave a file without a key behind: it would stop the next init.
+        with contextlib.suppress(OSError):
+            os.remove(path)
+        raise
     return identity
 
 

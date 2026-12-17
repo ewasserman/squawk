@@ -12,7 +12,6 @@ import asyncio
 import contextlib
 import re
 import shlex
-import signal
 from collections.abc import Awaitable, Callable
 from typing import Any, cast
 
@@ -32,6 +31,7 @@ from squawk.daemon import (
 )
 from squawk.daemon_control import DaemonControlError, connect_to_daemon
 from squawk.envelope import MESSAGE_KINDS
+from squawk.osdep import on_stop_signals
 from squawk.rpc import RpcClient, RpcError
 
 MESSAGING_SOCKET_ENV = "CLAUDE_CODE_MESSAGING_SOCKET"
@@ -205,15 +205,7 @@ def _process_stop() -> tuple[asyncio.Event, Callable[[], None]]:
     """An event set when the process gets SIGINT or SIGTERM, and a function
     that stops listening for them."""
     event = asyncio.Event()
-    loop = asyncio.get_running_loop()
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        loop.add_signal_handler(sig, event.set)
-
-    def dispose() -> None:
-        for sig in (signal.SIGINT, signal.SIGTERM):
-            loop.remove_signal_handler(sig)
-
-    return event, dispose
+    return event, on_stop_signals(event.set)
 
 
 def _format_peers(peers: list[Peer]) -> str:

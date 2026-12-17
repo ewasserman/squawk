@@ -13,6 +13,7 @@ from collections.abc import Iterator
 
 import pytest
 
+from osutil import SHORT_TMP, alive, is_private_file
 from squawk.config import log_path, pid_path, run_dir
 from squawk.daemon_control import (
     DaemonControlError,
@@ -25,7 +26,7 @@ from squawk.identity import init_identity
 
 @pytest.fixture
 def home() -> Iterator[str]:
-    directory = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    directory = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     try:
         yield directory
     finally:
@@ -35,14 +36,6 @@ def home() -> Iterator[str]:
 def env() -> dict[str, str]:
     # No real mDNS in tests.
     return {**os.environ, "SQUAWK_NO_MDNS": "1"}
-
-
-def alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
 
 
 async def test_starts_reports_status_and_stops_the_background_service(home: str) -> None:
@@ -75,11 +68,7 @@ async def test_starts_reports_status_and_stops_the_background_service(home: str)
         log = f.read()
     assert f"squawkd {started.pid} listening on" in log
     assert f"squawkd {started.pid} stopped" in log
-    assert stat_mode(log_path(home)) == 0o600
-
-
-def stat_mode(path: str) -> int:
-    return os.stat(path).st_mode & 0o777
+    assert is_private_file(log_path(home))
 
 
 async def test_stop_removes_a_pid_file_left_by_a_dead_service_without_signalling_it(

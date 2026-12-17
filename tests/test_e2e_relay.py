@@ -15,6 +15,7 @@ from collections.abc import AsyncIterator, Callable
 
 import pytest
 
+from osutil import SHORT_TMP
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.daemon import Daemon
@@ -51,7 +52,7 @@ class RelayWorld(World):
         return f"ws://127.0.0.1:{self.relay_port}"
 
     async def person(self, name: str, *, connect: bool = True) -> Person:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         return await self.start_service(name, home, connect=connect)

@@ -14,6 +14,7 @@ from dataclasses import dataclass
 import pytest
 
 from fake_inbox import FakeInbox, Inboxes
+from osutil import SHORT_TMP
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.cli_sessions import NO_INBOX_NOTE, hook_log_path, session_label_parts
@@ -66,7 +67,7 @@ def start_input(session_id: str = "s-1", cwd: str = "/tmp") -> str:
 
 @pytest.fixture
 def home() -> Iterator[str]:
-    path = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    path = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     try:
         yield path
     finally:

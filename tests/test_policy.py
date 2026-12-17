@@ -9,6 +9,7 @@ from dataclasses import dataclass
 
 import pytest
 
+from osutil import SHORT_TMP
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.cli_messages import tail
@@ -30,7 +31,7 @@ class Env:
 
 @pytest.fixture
 async def env() -> AsyncIterator[Env]:
-    home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+    home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
     me = init_identity(home, "me")
     daemon = Daemon(home)
     await daemon.start()

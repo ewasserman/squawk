@@ -1,7 +1,8 @@
 """Putting squawk messages into Claude Code sessions.
 
-Claude Code (2.1.224 and later) gives every interactive session an inbox: a
-unix socket whose path and token it passes to the session's hooks and Bash
+Claude Code (2.1.224 and later; 2.1.234 on Windows) gives every interactive
+session an inbox: a unix socket (on Windows a named pipe) whose path and token
+it passes to the session's hooks and Bash
 commands as CLAUDE_CODE_MESSAGING_SOCKET and CLAUDE_CODE_MESSAGING_TOKEN.
 A program posts into it by connecting and writing newline-terminated JSON
 lines:
@@ -23,6 +24,7 @@ session to go to.
 """
 
 import asyncio
+import base64
 import contextlib
 import json
 import os
@@ -37,6 +39,8 @@ from typing import Literal
 
 from squawk import jsontext
 from squawk.envelope import Envelope
+from squawk.localsocket import inbox_exists, open_inbox_connection
+from squawk.osdep import NO_WINDOW
 from squawk.store import InboundPolicy, SessionRecord
 
 InboxState = Literal["open", "refused", "gone"]
@@ -52,12 +56,12 @@ async def inbox_state(path: str, timeout_s: float = CONNECT_TIMEOUT_S) -> InboxS
     The connection is closed at once without writing anything, which Claude
     Code accepts quietly.
     """
-    if not os.path.exists(path):
+    if not inbox_exists(path):
         return "gone"
     try:
-        _reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), timeout_s)
+        _reader, writer = await asyncio.wait_for(open_inbox_connection(path), timeout_s)
     except (OSError, TimeoutError):
-        return "gone" if not os.path.exists(path) else "refused"
+        return "gone" if not inbox_exists(path) else "refused"
     writer.close()
     with contextlib.suppress(OSError):
         await writer.wait_closed()
@@ -80,7 +84,7 @@ async def post_to_inbox(
     write fails. Success means the text was handed to the session's socket;
     Claude Code does not confirm it.
     """
-    _reader, writer = await asyncio.wait_for(asyncio.open_unix_connection(path), timeout_s)
+    _reader, writer = await asyncio.wait_for(open_inbox_connection(path), timeout_s)
     try:
         writer.write(inbox_lines(token, text))
         await asyncio.wait_for(writer.drain(), timeout_s)
@@ -236,16 +240,66 @@ def notification_text(from_name: str | None, envelope: Envelope) -> tuple[str, s
     return f"squawk: message from {sender}", body
 
 
+# Windows: a toast shown by Windows PowerShell, under PowerShell's own name
+# in the notification centre (a program needs a Start menu entry to show
+# toasts under its own). The title and text reach the script as environment
+# variables and are added to the toast as text nodes, never as part of the
+# script or of the toast's XML.
+_TOAST_SCRIPT = """
+$ErrorActionPreference = 'Stop'
+$manager = [type]('Windows.UI.Notifications.ToastNotificationManager, ' +
+    'Windows.UI.Notifications, ContentType = WindowsRuntime')
+$template = [Windows.UI.Notifications.ToastTemplateType]::ToastText02
+$xml = $manager::GetTemplateContent($template)
+$lines = $xml.GetElementsByTagName('text')
+[void]$lines.Item(0).AppendChild($xml.CreateTextNode($env:SQUAWK_NOTIFY_TITLE))
+[void]$lines.Item(1).AppendChild($xml.CreateTextNode($env:SQUAWK_NOTIFY_TEXT))
+$toast = [Windows.UI.Notifications.ToastNotification]::new($xml)
+$app = '{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\\WindowsPowerShell\\v1.0\\powershell.exe'
+$manager::CreateToastNotifier($app).Show($toast)
+"""
+
+TOAST_TITLE_ENV = "SQUAWK_NOTIFY_TITLE"
+TOAST_TEXT_ENV = "SQUAWK_NOTIFY_TEXT"
+
+
+def windows_powershell() -> str:
+    """The path of Windows PowerShell 5.1, which every Windows has and which
+    can show toasts (PowerShell 7 cannot load the notification types)."""
+    root = os.environ.get("SYSTEMROOT") or "C:\\Windows"
+    return os.path.join(root, "System32", "WindowsPowerShell", "v1.0", "powershell.exe")
+
+
 def _notify_command(
-    title: str, text: str, platform: str, osascript: str, notify_send: str
-) -> list[str] | None:
-    """The command that shows the notification on this system, or None when
-    the system has no program for it."""
+    title: str,
+    text: str,
+    platform: str,
+    osascript: str,
+    notify_send: str,
+    powershell: str | None = None,
+) -> tuple[list[str], dict[str, str]] | None:
+    """The command that shows the notification on this system and the
+    environment variables to add for it, or None when the system has no
+    program for it."""
     if platform == "darwin":
         if shutil.which(osascript) is None:
             return None
         # The title and text are arguments, never put inside the script.
-        return [osascript, "-e", _NOTIFY_SCRIPT, title, text]
+        return [osascript, "-e", _NOTIFY_SCRIPT, title, text], {}
+    if platform == "win32":
+        program = shutil.which(powershell or windows_powershell())
+        if program is None:
+            return None
+        # -EncodedCommand takes the script as base64 of UTF-16, so nothing
+        # in it has to survive command-line quoting.
+        encoded = base64.b64encode(_TOAST_SCRIPT.encode("utf-16-le")).decode("ascii")
+        command = [program, "-NoProfile", "-NonInteractive", "-EncodedCommand", encoded]
+        # A variable's value ends at a NUL character.
+        clean = {
+            TOAST_TITLE_ENV: title.replace("\0", " "),
+            TOAST_TEXT_ENV: text.replace("\0", " "),
+        }
+        return command, clean
     program = shutil.which(notify_send)
     if program is None:
         return None
@@ -255,7 +309,7 @@ def _notify_command(
     # notification specification asks. After "--" nothing is read as an
     # option, so text starting with "-" is shown as it is.
     body = text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    return [program, "--app-name=squawk", "--", title, body]
+    return [program, "--app-name=squawk", "--", title, body], {}
 
 
 def desktop_notify(
@@ -265,22 +319,27 @@ def desktop_notify(
     platform: str = sys.platform,
     osascript: str = "/usr/bin/osascript",
     notify_send: str = "notify-send",
+    powershell: str | None = None,
 ) -> None:
     """Shows a desktop notification without waiting for it: through
-    osascript on macOS and through `notify-send` everywhere else. Does
-    nothing when the program is not installed or cannot be started."""
-    command = _notify_command(title, text, platform, osascript, notify_send)
-    if command is None:
+    osascript on macOS, as a toast shown by Windows PowerShell on Windows,
+    and through `notify-send` everywhere else. Does nothing when the
+    program is not installed or cannot be started."""
+    found = _notify_command(title, text, platform, osascript, notify_send, powershell)
+    if found is None:
         return
+    command, added = found
     try:
         child = subprocess.Popen(
             command,
             stdin=subprocess.DEVNULL,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
+            env={**os.environ, **added} if added else None,
             start_new_session=True,
+            creationflags=NO_WINDOW,
         )
-    except OSError:
+    except (OSError, ValueError):
         return
     # Collect its exit status in the background so it does not linger.
     threading.Thread(target=child.wait, daemon=True).start()

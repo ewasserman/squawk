@@ -17,8 +17,14 @@ also need a relay server that both of you can reach: see step 7.
   uv downloads a suitable Python by itself; you do not need to install one.
 - Claude Code 2.1.224 or later, signed in: `claude --version`.
 
-**Windows.** There is no native Windows version of squawk, and the relay
-server does not run on Windows. squawk is expected to work inside WSL2
+**Windows.** squawk runs on Windows itself, with Claude Code 2.1.234 or
+later: follow this guide in PowerShell or Git Bash. If uv is missing,
+`winget install astral-sh.uv` installs it. When the service first starts,
+Windows Firewall may ask whether Python may be reached from your networks;
+allow it for private networks, or your colleague's machine cannot connect
+to yours. The README's "Windows" section has the details.
+
+squawk is also expected to work inside WSL2
 (Linux running in Windows), but nobody has tested it. If you want to try:
 follow [the WSL trial](plan/wsl-trial.md) instead of this guide, and please
 report what happened in
@@ -297,7 +303,7 @@ Restart open Claude Code sessions so they pick up the new version.
 
 | Problem | What to do |
 | --- | --- |
-| `squawk peers` shows nobody | Check both machines are on the same network (not a guest network), the service is running on both (`squawk status`), and, on macOS, the Local Network permission is allowed or, on Linux, the firewall lets squawk through (both in step 2). Then `squawk daemon stop && squawk daemon start` on both. Inside WSL2 this is expected: use a relay (step 7). |
+| `squawk peers` shows nobody | Check both machines are on the same network (not a guest network), the service is running on both (`squawk status`), and, on macOS, the Local Network permission is allowed or, on Linux and Windows, the firewall lets squawk through (step 2, and the README's "Windows" section). Then `squawk daemon stop && squawk daemon start` on both. Inside WSL2 this is expected: use a relay (step 7). |
 | `pair` says the other person "is not waiting to pair" | They need to run `squawk pair --accept` first; it waits for 2 minutes. |
 | `pair` cannot find the name | Use the exact name shown by `squawk peers`, in quotes if it has spaces. You can also give `host:port` from `squawk peers`. |
 | Your colleague sees none of your sessions, or a message naming one waits in `squawk inbox` | `squawk sessions` shows `no` under VISIBLE for sessions your allow and deny lists hide. Allow their project: `squawk sessions --allow '<owner>/*'`. |

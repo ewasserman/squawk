@@ -12,6 +12,7 @@ from typing import Any
 import pytest
 from websockets.asyncio.client import ClientConnection, connect
 
+from osutil import SHORT_TMP
 from squawk import jsontext
 from squawk.cli import run
 from squawk.cli_io import CliIo
@@ -65,7 +66,7 @@ class Setup:
         self.nodes: list[Node] = []
 
     async def node(self, name: str) -> Node:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         relay = RelayClient(

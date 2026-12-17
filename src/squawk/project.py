@@ -9,8 +9,9 @@ the folder the session started in.
 A pattern is a shell-style glob (`*`, `?`, `[...]`; `*` also matches "/"),
 compared without regard to case:
 
-  - a pattern starting with "/" or "~" is compared with the session's root,
-    and matches that folder and everything below it;
+  - a pattern starting with "/" or "~" (on Windows also with a drive such
+    as "C:\\", or "\\\\" for a network share) is compared with the session's
+    root, and matches that folder and everything below it;
   - any other pattern is compared with the project, with each leading part
     of it (so "some-org" matches like "some-org/*"), and with the name of
     the repository's folder (outside git, the session's folder).
@@ -26,8 +27,10 @@ import fnmatch
 import os
 import re
 import subprocess
+import sys
 from collections.abc import Sequence
 
+from squawk.osdep import NO_WINDOW
 from squawk.store import SessionRecord
 
 GIT_TIMEOUT_S = 2.0
@@ -53,9 +56,13 @@ def _git(cwd: str, *args: str) -> str | None:
             ["git", "-C", cwd, *args],
             capture_output=True,
             text=True,
+            # git prints names in UTF-8 whatever the system's code page is.
+            encoding="utf-8",
+            errors="replace",
             timeout=GIT_TIMEOUT_S,
             stdin=subprocess.DEVNULL,
             check=False,
+            creationflags=NO_WINDOW,
         )
     except (OSError, subprocess.SubprocessError) as err:
         raise GitNotRunError(str(err)) from err
@@ -127,7 +134,15 @@ def session_project(cwd: str) -> tuple[str | None, str | None]:
 
 def is_path_pattern(pattern: str) -> bool:
     """Whether the pattern is compared with a session's root, not its project."""
-    return pattern.startswith(("/", "~"))
+    if pattern.startswith(("/", "~")):
+        return True
+    return sys.platform == "win32" and (
+        pattern.startswith("\\\\") or _DRIVE.match(pattern) is not None
+    )
+
+
+_DRIVE = re.compile(r"[A-Za-z]:[\\/]")
+"""How a Windows path with a drive starts: "C:\\" or "C:/"."""
 
 
 def _glob(text: str, pattern: str) -> bool:
@@ -140,7 +155,8 @@ def pattern_matches(pattern: str, session: SessionRecord) -> bool:
         # A session registered by an older squawk has no root yet.
         folder = os.path.normpath(session.root or session.cwd)
         wanted = os.path.normpath(os.path.expanduser(pattern))
-        return _glob(folder, wanted) or _glob(folder, wanted.rstrip("/") + "/*")
+        # normpath has turned every "/" of a Windows path into "\\".
+        return _glob(folder, wanted) or _glob(folder, wanted.rstrip(os.sep) + os.sep + "*")
     names = [session.base_label if session.repo is None else session.repo]
     if session.project is not None:
         parts = session.project.split("/")

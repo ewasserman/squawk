@@ -16,6 +16,7 @@ from dataclasses import dataclass, field
 import pytest
 
 from fake_inbox import FakeInbox, Inboxes
+from osutil import SHORT_TMP
 from squawk.cli import run
 from squawk.cli_io import CliIo
 from squawk.confirm import ConfirmResult, Draft
@@ -65,7 +66,7 @@ class World:
         self.inboxes = Inboxes()
 
     async def person(self, name: str) -> Person:
-        home = tempfile.mkdtemp(prefix="sq-", dir="/tmp")
+        home = tempfile.mkdtemp(prefix="sq-", dir=SHORT_TMP)
         self.homes.append(home)
         init_identity(home, name)
         notes: list[tuple[str, str]] = []

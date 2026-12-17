@@ -1,6 +1,7 @@
 """Tests for the desktop notification shown when a message has no session
 to go to, with stand-ins for `notify-send` and `osascript`."""
 
+import base64
 import json
 import os
 import sys
@@ -9,7 +10,11 @@ from pathlib import Path
 
 import pytest
 
-from squawk.inbox import desktop_notify
+from squawk.inbox import TOAST_TEXT_ENV, TOAST_TITLE_ENV, _notify_command, desktop_notify
+
+runs_stand_ins = pytest.mark.skipif(
+    sys.platform == "win32", reason='the stand-ins are scripts started by their "#!" line'
+)
 
 
 def stand_in(directory: Path, name: str) -> tuple[str, Path]:
@@ -39,6 +44,7 @@ def wait_for_args(saved: Path, timeout: float = 10.0) -> list[str]:
     return args
 
 
+@runs_stand_ins
 def test_linux_passes_the_title_and_text_to_notify_send_as_arguments(tmp_path: Path) -> None:
     program, saved = stand_in(tmp_path, "notify-send")
     desktop_notify("squawk: message from bob", "hello there", platform="linux", notify_send=program)
@@ -50,6 +56,7 @@ def test_linux_passes_the_title_and_text_to_notify_send_as_arguments(tmp_path: P
     ]
 
 
+@runs_stand_ins
 def test_linux_text_starting_with_a_dash_comes_after_the_end_of_options(tmp_path: Path) -> None:
     program, saved = stand_in(tmp_path, "notify-send")
     desktop_notify("-t 1", "--urgency=critical", platform="linux", notify_send=program)
@@ -57,6 +64,7 @@ def test_linux_text_starting_with_a_dash_comes_after_the_end_of_options(tmp_path
     assert args[args.index("--") + 1 :] == ["-t 1", "--urgency=critical"]
 
 
+@runs_stand_ins
 def test_linux_escapes_the_characters_that_make_a_tag_in_the_text(tmp_path: Path) -> None:
     program, saved = stand_in(tmp_path, "notify-send")
     desktop_notify(
@@ -70,6 +78,7 @@ def test_linux_escapes_the_characters_that_make_a_tag_in_the_text(tmp_path: Path
     )
 
 
+@runs_stand_ins
 def test_linux_finds_notify_send_on_the_path(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -94,6 +103,31 @@ def test_does_nothing_when_the_program_cannot_be_started(tmp_path: Path) -> None
     desktop_notify("title", "text", platform="linux", notify_send=str(broken))
 
 
+def test_windows_passes_the_title_and_text_in_the_environment_not_in_the_script() -> None:
+    title, text = "squawk: message from bob", "'); Remove-Item x #\0<b>"
+    # Any program that exists will do for PowerShell: nothing is started.
+    found = _notify_command(title, text, "win32", "osascript", "notify-send", sys.executable)
+    assert found is not None
+    command, added = found
+    assert command[1:4] == ["-NoProfile", "-NonInteractive", "-EncodedCommand"]
+    script = base64.b64decode(command[4]).decode("utf-16-le")
+    assert "ToastNotification" in script
+    assert "Remove-Item" not in script and "bob" not in script
+    # A NUL character would end the variable's value.
+    assert added == {
+        TOAST_TITLE_ENV: title,
+        TOAST_TEXT_ENV: "'); Remove-Item x # <b>",
+    }
+
+
+def test_windows_does_nothing_without_powershell(tmp_path: Path) -> None:
+    missing = str(tmp_path / "missing.exe")
+    assert _notify_command("t", "x", "win32", "osascript", "notify-send", missing) is None
+    desktop_notify("title", "text", platform="win32", powershell=missing)
+    assert list(tmp_path.iterdir()) == []
+
+
+@runs_stand_ins
 def test_macos_still_passes_the_title_and_text_to_osascript(tmp_path: Path) -> None:
     program, saved = stand_in(tmp_path, "osascript")
     # A notify-send next to it must not be used on macOS.

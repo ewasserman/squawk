@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from osutil import is_private_dir, is_private_file, open_to_others, permissions
 from squawk.config import db_path, identity_path, run_dir, squawk_home
 from squawk.crypto import ed25519_sign, ed25519_verify, x25519_shared_secret
 from squawk.encoding import from_base64url, is_key_id, key_from_id, key_id
@@ -42,9 +43,9 @@ class TestConfig:
         assert squawk_home({"SQUAWK_HOME": ""}) == os.path.join(Path.home(), ".config", "squawk")
 
     def test_builds_paths_under_the_home_directory(self) -> None:
-        assert identity_path("/h") == "/h/identity.json"
-        assert db_path("/h") == "/h/squawk.db"
-        assert run_dir("/h") == "/h/run"
+        assert identity_path("/h") == os.path.join("/h", "identity.json")
+        assert db_path("/h") == os.path.join("/h", "squawk.db")
+        assert run_dir("/h") == os.path.join("/h", "run")
 
 
 class TestIdentity:
@@ -86,15 +87,17 @@ class TestIdentity:
 
     def test_writes_the_key_file_as_0600_and_the_directory_as_0700(self, home: str) -> None:
         init_identity(home, "alice")
-        assert mode(identity_path(home)) == 0o600
-        assert mode(home) == 0o700
+        assert is_private_file(identity_path(home))
+        assert is_private_dir(home)
 
     def test_leaves_the_permissions_of_an_existing_directory_alone(self, home: str) -> None:
         os.mkdir(home, 0o755)
-        os.chmod(home, 0o755)
+        open_to_others(home)
+        before = permissions(home)
         init_identity(home, "alice")
-        assert mode(home) == 0o755
-        assert mode(identity_path(home)) == 0o600
+        assert permissions(home) == before
+        assert not is_private_dir(home)
+        assert is_private_file(identity_path(home))
 
     def test_writes_the_same_file_format_as_the_node_version(self, home: str) -> None:
         id = init_identity(home, "alice")

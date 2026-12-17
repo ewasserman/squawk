@@ -484,20 +484,32 @@ def _listening_socket(host: str | None, port: int) -> socket.socket:
     if host is not None:
         family = socket.AF_INET6 if ":" in host else socket.AF_INET
         sock = socket.socket(family, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        _allow_quick_rebinding(sock)
         sock.bind((host, port))
         return sock
     try:
         sock = socket.socket(socket.AF_INET6, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        _allow_quick_rebinding(sock)
         sock.setsockopt(socket.IPPROTO_IPV6, socket.IPV6_V6ONLY, 0)
         sock.bind(("::", port))
         return sock
     except OSError:
         sock = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        _allow_quick_rebinding(sock)
         sock.bind(("0.0.0.0", port))
         return sock
+
+
+def _allow_quick_rebinding(sock: socket.socket) -> None:
+    """Lets the service listen again on the port it just used. Elsewhere
+    that takes SO_REUSEADDR. On Windows a port can be used again at once
+    anyway, and SO_REUSEADDR would mean something else: that a second
+    program may listen on a port already in use. There the socket asks for
+    the opposite, a port nobody else can share."""
+    if sys.platform == "win32":
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+    else:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
 
 
 async def _discard(link: PeerLink) -> None:

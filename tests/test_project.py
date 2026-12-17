@@ -83,6 +83,8 @@ def test_a_pattern_starting_with_a_slash_or_tilde_is_compared_with_the_root(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setenv("HOME", "/Users/me")
+    # Where "~" is on Windows.
+    monkeypatch.setenv("USERPROFILE", "/Users/me")
     s = session(project="some-org/api-server")
     for pattern in (
         "/Users/me/src/some-org/api-server",

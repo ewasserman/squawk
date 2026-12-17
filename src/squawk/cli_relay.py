@@ -12,6 +12,7 @@ import asyncio
 import contextlib
 import os
 import signal
+import sys
 from collections.abc import Mapping
 from datetime import UTC, datetime
 from typing import cast
@@ -23,6 +24,7 @@ from squawk.config import db_path, squawk_home
 from squawk.daemon import RelayStatus, StatusResult, store_relay_settings
 from squawk.daemon_control import connect_to_daemon
 from squawk.encoding import is_key_id
+from squawk.osdep import make_private_dir, on_stop_signals
 from squawk.relay import RelayLimits, RelayServer
 from squawk.relay.access import (
     ACCESS_MODES,
@@ -145,16 +147,14 @@ async def _serve(args: list[str], io: CliIo) -> int:
     await relay.start()
     stop = io.stop if io.stop is not None else asyncio.Event()
     loop = asyncio.get_running_loop()
-    handled: list[signal.Signals] = []
-    if io.stop is None:
-        for sig in (signal.SIGTERM, signal.SIGINT):
-            with contextlib.suppress(NotImplementedError, RuntimeError):
-                loop.add_signal_handler(sig, stop.set)
-                handled.append(sig)
-    # SIGHUP rereads the allowed keys or allowed users file.
-    with contextlib.suppress(NotImplementedError, RuntimeError, AttributeError):
-        loop.add_signal_handler(signal.SIGHUP, relay.reload_access_logged)
-        handled.append(signal.SIGHUP)
+    forget_stop_signals = on_stop_signals(stop.set) if io.stop is None else None
+    # SIGHUP rereads the allowed keys or allowed users file. Windows has no
+    # SIGHUP; there the relay still rereads the file when it changes.
+    hup_handled = False
+    if sys.platform != "win32":
+        with contextlib.suppress(NotImplementedError, RuntimeError):
+            loop.add_signal_handler(signal.SIGHUP, relay.reload_access_logged)
+            hup_handled = True
     try:
         io.stdout(f"squawk relay listening on ws://{host}:{relay.port}\n")
         io.stdout(f"Relay key: {relay.key_id}\n")
@@ -171,8 +171,10 @@ async def _serve(args: list[str], io: CliIo) -> int:
             io.stdout(f"Access:    {access.mode}\n")
         await stop.wait()
     finally:
-        for sig in handled:
-            loop.remove_signal_handler(sig)
+        if forget_stop_signals is not None:
+            forget_stop_signals()
+        if hup_handled and sys.platform != "win32":
+            loop.remove_signal_handler(signal.SIGHUP)
         await relay.stop()
     io.stdout("squawk relay stopped\n")
     return 0
@@ -253,7 +255,7 @@ async def save_relay(home: str, url: str | None, *, allow_plain: bool = False) -
         check_relay_url(url, allow_plain=allow_plain)
     client = await connect_to_daemon(home)
     if client is None:
-        os.makedirs(home, mode=0o700, exist_ok=True)
+        make_private_dir(home)
         store = Store.open(db_path(home))
         try:
             store_relay_settings(store, url, allow_plain=allow_plain)

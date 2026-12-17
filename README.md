@@ -32,10 +32,10 @@ Step-by-step guide for trying it with a colleague:
 
 ## Quickstart
 
-Requires macOS or Linux, [uv](https://docs.astral.sh/uv/) and Claude Code
-2.1.224 or later. On Windows, squawk runs inside WSL2; that is expected to
-work and has not been tested. There is no native Windows version. See
-"macOS, Linux and Windows" below for what each system needs.
+Requires macOS, Linux or Windows, [uv](https://docs.astral.sh/uv/) and
+Claude Code 2.1.224 or later (2.1.234 or later on Windows). On Windows,
+squawk runs natively; type the commands below in PowerShell or Git Bash.
+See "macOS, Linux and Windows" below for what each system needs.
 
 Both people do this on their own machine. The steps below are for two
 machines on the same local network; if you are on different networks, follow step 1,
@@ -53,7 +53,8 @@ with step 3.
    includes tkinter. On Linux the confirmation dialog needs tkinter, and
    the Python that comes with the system often lacks it.
 
-   `setup` creates your key pair in `~/.config/squawk/`, starts the
+   `setup` creates your key pair in `~/.config/squawk/` (on Windows,
+   `%USERPROFILE%\.config\squawk`), starts the
    background service, adds two hooks to your Claude Code settings so that
    every session registers itself with squawk, and installs a squawk skill
    that tells Claude how to use it.
@@ -289,13 +290,13 @@ squawk uninstall         # remove the hooks and skill (--purge also deletes ~/.c
 
 ## macOS, Linux and Windows
 
-| | macOS | Linux | Windows |
-| --- | --- | --- | --- |
-| Supported | yes | yes | only inside WSL2, untested |
-| Confirmation dialog | built in | needs a desktop session and tkinter | needs WSLg |
-| Contacts on the local network | yes | yes, if the firewall allows it | probably not; use a relay |
-| Notifications | built in | needs `notify-send` | not expected |
-| Running a relay | yes | yes | no |
+| | macOS | Linux | Windows | Inside WSL2 |
+| --- | --- | --- | --- | --- |
+| Supported | yes | yes | yes | expected to work, untested |
+| Confirmation dialog | built in | needs a desktop session and tkinter | built in (needs tkinter, which uv's Python has) | needs WSLg |
+| Contacts on the local network | yes | yes, if the firewall allows it | yes, if the firewall allows it | probably not; use a relay |
+| Notifications | built in | needs `notify-send` | built in | not expected |
+| Running a relay | yes | yes | yes | untested |
 
 ### macOS
 
@@ -328,8 +329,41 @@ on the internet does not need this permission.
 
 ### Windows
 
-There is no native Windows version of squawk, and the relay server does
-not run on Windows. squawk is expected to work inside WSL2 (Linux running
+squawk runs on Windows itself, with Claude Code for Windows (2.1.234 or
+later). Install it as in the quickstart, from PowerShell or Git Bash:
+`uv tool install --managed-python` puts it on a Python that includes
+tkinter, which the confirmation dialog needs.
+
+- **Where things are.** Your key pair, contacts and messages are in
+  `%USERPROFILE%\.config\squawk` (`C:\Users\<you>\.config\squawk`). Only
+  your account, SYSTEM and the Administrators group may open that folder
+  and the files in it; that is what the file modes do on the other systems.
+- **The hooks** that `squawk setup` adds to Claude Code's settings are
+  PowerShell commands, marked `"shell": "powershell"`. They work whether
+  or not Git Bash is installed.
+- **Windows Firewall** may ask, when the service first starts, whether
+  Python may be reached from your networks. Allow it for private networks,
+  or colleagues on the local network cannot connect to you (you can still
+  connect to them, and a relay works either way). To change the answer
+  later: Windows Security → Firewall & network protection → Allow an app
+  through firewall.
+- **Notifications** for messages that no session took are Windows toasts.
+  Windows PowerShell shows them, so they appear under its name.
+- **The service** stops when you sign out of Windows or restart it. The
+  next Claude Code session starts it again; so does `squawk daemon start`.
+- **Patterns for folders** (`squawk sessions --allow` and `--deny`) may
+  start with a drive, as in `'C:\work\clients'`, as well as with `~`.
+- **The `squawk` command reaches its service** through a port on
+  127.0.0.1, because Windows has no unix sockets that Python can use. Both
+  ends first prove that they know a random key, which is kept in a file
+  only you can read (`run\squawkd.sock` in the folder above). A Claude
+  Code session's inbox is a named pipe there.
+- **A relay** run on Windows rereads its allowed keys or allowed users
+  file when the file changes; Windows has no `SIGHUP` to send.
+
+#### Inside WSL2
+
+squawk is also expected to work inside WSL2 (Linux running
 in Windows), with Claude Code also installed inside WSL2, but nobody has
 tested it. The steps to check it are in
 [docs/plan/wsl-trial.md](docs/plan/wsl-trial.md); if you try it, please

@@ -26,7 +26,6 @@ field scrolls. In the tkinter window Return starts a new line.
 import asyncio
 import contextlib
 import os
-import signal
 import sys
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
@@ -34,6 +33,7 @@ from typing import Literal
 
 from squawk import dialog_tk
 from squawk.envelope import MessageKind
+from squawk.osdep import NO_WINDOW, on_stop_signals
 
 DIALOG_TIMEOUT_S = 300
 """The dialog closes by itself, sending nothing, after this many seconds."""
@@ -160,6 +160,13 @@ def _tk_environment() -> dict[str, str]:
 
 def _failure_reason(kind: DialogKind, returncode: int | None, detail: str) -> str:
     """Why the dialog program failed and, where squawk knows it, what to do."""
+    if kind == "tk" and returncode == dialog_tk.EXIT_NO_TKINTER and sys.platform == "win32":
+        return (
+            "the confirmation dialog needs tkinter, which this Python does not have "
+            f"({detail}). Install squawk on a Python from uv, which includes it "
+            "(`uv tool install --managed-python --reinstall <squawk>`), or add "
+            '"tcl/tk and IDLE" to your Python with its installer'
+        )
     if kind == "tk" and returncode == dialog_tk.EXIT_NO_TKINTER:
         return (
             "the confirmation dialog needs tkinter, which this Python does not have "
@@ -233,6 +240,7 @@ async def dialog_confirm(
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
             env=env,
+            creationflags=NO_WINDOW,
         )
     except (OSError, ValueError) as error:
         # ValueError: an argument has a NUL character, or a character the
@@ -244,7 +252,6 @@ async def dialog_confirm(
             f"could not run the confirmation dialog program {program.command[0]} ({detail})",
         )
 
-    loop = asyncio.get_running_loop()
     interrupted = False
 
     def interrupt() -> None:
@@ -253,11 +260,7 @@ async def dialog_confirm(
         with contextlib.suppress(ProcessLookupError):
             process.kill()
 
-    handled: list[signal.Signals] = []
-    for sig in (signal.SIGINT, signal.SIGTERM):
-        with contextlib.suppress(NotImplementedError, RuntimeError, ValueError):
-            loop.add_signal_handler(sig, interrupt)
-            handled.append(sig)
+    forget_signals = on_stop_signals(interrupt)
     try:
         out, err = await asyncio.wait_for(process.communicate(text_input), timeout_s + 30)
     except TimeoutError:
@@ -268,8 +271,7 @@ async def dialog_confirm(
         interrupt()
         raise
     finally:
-        for sig in handled:
-            loop.remove_signal_handler(sig)
+        forget_signals()
     if interrupted:
         return ConfirmResult("cancel", draft.text, "interrupted")
     if process.returncode != 0:
